@@ -616,6 +616,83 @@ authed.patch("/users/:id", requireRole("admin"), async (c) => {
   return c.json(publicUser(updated));
 });
 
+// ─── Report export ─────────────────────────────────
+/**
+ * Everything the printable school report needs, for the caller's school only.
+ * Incidents carry no reporter names, and training is given as counts, so the
+ * report can be shared with management without exposing individuals.
+ */
+authed.get("/reports/summary", requireRole("admin", "dpo"), async (c) => {
+  const { db, user } = c.var;
+  const since = new Date(Date.now() - 365 * 86_400_000).toISOString();
+  const [[school], items, incidentList, courseList, staff, progressRows] = await Promise.all([
+    db.select().from(schools).where(eq(schools.id, user.schoolId)),
+    db.select().from(complianceItems).where(eq(complianceItems.schoolId, user.schoolId)).orderBy(asc(complianceItems.id)),
+    db
+      .select({
+        id: incidents.id, type: incidents.type, severity: incidents.severity, status: incidents.status,
+        affectedSystems: incidents.affectedSystems, affectedCount: incidents.affectedCount,
+        createdAt: incidents.createdAt, resolvedAt: incidents.resolvedAt,
+      })
+      .from(incidents)
+      .where(and(eq(incidents.schoolId, user.schoolId), sql`${incidents.createdAt} >= ${since}`))
+      .orderBy(desc(incidents.createdAt)),
+    db.select({ id: trainingCourses.id, title: trainingCourses.title }).from(trainingCourses).orderBy(asc(trainingCourses.id)),
+    db.select({ id: users.id }).from(users).where(and(eq(users.schoolId, user.schoolId), eq(users.isActive, true))),
+    db
+      .select({ userId: trainingProgress.userId, courseId: trainingProgress.courseId, status: trainingProgress.status })
+      .from(trainingProgress)
+      .innerJoin(users, eq(trainingProgress.userId, users.id))
+      .where(and(eq(users.schoolId, user.schoolId), eq(users.isActive, true))),
+  ]);
+  if (!school) throw new HTTPException(404, { message: "School not found" });
+
+  const passed = progressRows.filter((r) => r.status === "completed");
+  const perPerson = new Map<number, number>();
+  for (const r of passed) perPerson.set(r.userId, (perPerson.get(r.userId) ?? 0) + 1);
+  const staffCount = staff.length;
+  const total = courseList.length;
+  const fullyTrained = staff.filter((s) => total > 0 && (perPerson.get(s.id) ?? 0) >= total).length;
+  const averagePercent =
+    staffCount && total
+      ? Math.round((staff.reduce((n, s) => n + (perPerson.get(s.id) ?? 0), 0) / (staffCount * total)) * 100)
+      : 0;
+  const count = (status: string) => items.filter((i) => i.status === status).length;
+
+  const generatedAt = now();
+  if (!user.isDemo) {
+    await audit(c, "report_generated", "school", school.id, "Generated the school data protection report");
+  }
+
+  return c.json({
+    generatedAt,
+    generatedBy: { name: user.name, role: user.role },
+    school: {
+      name: school.name, address: school.address, state: school.state, lga: school.lga, type: school.type,
+      studentCount: school.studentCount, ndpcRegNumber: school.ndpcRegNumber, isDemo: school.isDemo,
+    },
+    compliance: {
+      score: complianceScore(items),
+      counts: { compliant: count("compliant"), partial: count("partial"), nonCompliant: count("non_compliant"), notStarted: count("not_started") },
+      items: items.map(({ title, description, status, dueDate, updatedAt, weight }) => ({ title, description, status, dueDate, updatedAt, weight })),
+    },
+    incidents: {
+      periodStart: since,
+      open: incidentList.filter((i) => !["resolved", "closed"].includes(i.status)).length,
+      list: incidentList,
+    },
+    training: {
+      staffCount,
+      fullyTrained,
+      averagePercent,
+      courses: courseList.map((course) => ({
+        title: course.title,
+        passed: passed.filter((r) => r.courseId === course.id).length,
+      })),
+    },
+  });
+});
+
 // ─── Audit ─────────────────────────────────────────
 authed.get("/audit", requireRole("admin", "dpo"), async (c) =>
   c.json(

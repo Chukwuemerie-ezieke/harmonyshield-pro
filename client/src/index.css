@@ -238,3 +238,23 @@
     inset: -1px;
   }
 }
+
+/* Printable school report: when it is open, print only the report itself. */
+@media print {
+  body.printing-report > *:not(.report-print-root) {
+    display: none !important;
+  }
+  body.printing-report .report-print-root {
+    position: static !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+  body.printing-report .report-page {
+    max-width: none;
+    padding: 0;
+  }
+  @page {
+    size: A4;
+    margin: 15mm;
+  }
+}

@@ -313,3 +313,28 @@ test("admins and DPOs see training completion for their own school only", async 
   const staff = await loginAndChoosePassword(staffEmail, "TraineePass1", "TraineeOwnPass2");
   assert.equal((await call("GET", "/api/training/team", { token: staff })).status, 403);
 });
+
+test("the printable report covers only the caller's school and leaves out reporter names", async () => {
+  const r = await call("GET", "/api/reports/summary", { token: admin });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const settings = await call("GET", "/api/settings", { token: admin });
+  assert.equal(r.json.school.name, settings.json.name);
+  assert.equal(r.json.school.isDemo, false);
+  assert.equal(typeof r.json.compliance.score, "number");
+  assert.ok(r.json.compliance.items.length > 0);
+  assert.ok(r.json.incidents.list.length >= 1, "the incident reported earlier is listed");
+  assert.ok(r.json.incidents.list.every((i: any) => i.reportedBy === undefined && i.description === undefined));
+  assert.ok(r.json.training.courses.length > 0);
+
+  const audit = await call("GET", "/api/audit", { token: admin });
+  assert.ok(audit.json.some((a: any) => a.action === "report_generated"), "generating a report is logged");
+
+  const demoReport = await call("GET", "/api/reports/summary", { token: demo });
+  assert.equal(demoReport.status, 200);
+  assert.equal(demoReport.json.school.isDemo, true);
+
+  const email = `reportstaff${suffix}@test.ng`;
+  await call("POST", "/api/users", { token: admin, body: { name: "Report Staff", email, role: "staff", password: "ReportPass12" } });
+  const staff = await loginAndChoosePassword(email, "ReportPass12", "ReportOwnPass3");
+  assert.equal((await call("GET", "/api/reports/summary", { token: staff })).status, 403);
+});

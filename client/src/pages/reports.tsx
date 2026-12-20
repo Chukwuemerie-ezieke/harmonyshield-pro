@@ -6,13 +6,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FileText, Download, ShieldCheck, AlertTriangle, GraduationCap, Clock } from "lucide-react";
 import { format } from "date-fns";
-import { useToast } from "@/hooks/use-toast";
+import { useState } from "react";
+import { ReportPrintView } from "@/components/report-print";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
 } from "recharts";
 
 export default function Reports() {
-  const { toast } = useToast();
+  const [showReport, setShowReport] = useState(false);
 
   const { data: dashboard } = useQuery<any>({ queryKey: ["/api/dashboard"] });
   const { data: complianceData } = useQuery<any>({ queryKey: ["/api/compliance"] });
@@ -22,12 +23,7 @@ export default function Reports() {
   const { data: progress } = useQuery<any[]>({ queryKey: ["/api/training/progress"] });
   const { data: auditLog, isLoading } = useQuery<any[]>({ queryKey: ["/api/audit"] });
 
-  const handleExport = (type: string) => {
-    toast({
-      title: "Export initiated",
-      description: `${type} export requires backend configuration. Contact your administrator.`,
-    });
-  };
+  const handleExport = () => setShowReport(true);
 
   if (isLoading) {
     return (
@@ -75,13 +71,14 @@ export default function Reports() {
 
   return (
     <div className="space-y-6 max-w-5xl">
+      {showReport && <ReportPrintView onClose={() => setShowReport(false)} />}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-semibold" data-testid="text-reports-title">Reports & Audit</h1>
           <p className="text-sm text-muted-foreground mt-0.5">Compliance reports, analytics, and audit trail</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => handleExport("Full Report")} data-testid="button-export-report">
-          <Download className="w-4 h-4 mr-2" /> Export Report
+        <Button variant="outline" size="sm" onClick={handleExport} data-testid="button-export-report">
+          <Download className="w-4 h-4 mr-2" /> Export report (PDF)
         </Button>
       </div>
 
@@ -144,7 +141,7 @@ export default function Reports() {
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-gray-600">Not Started</span><span className="font-medium">{statusCounts.not_started}</span>
                 </div>
-                <Button variant="outline" size="sm" className="w-full mt-2" onClick={() => handleExport("Compliance")} data-testid="button-export-compliance">
+                <Button variant="outline" size="sm" className="w-full mt-2" onClick={handleExport} data-testid="button-export-compliance">
                   <Download className="w-3 h-3 mr-1" /> Export Compliance Report
                 </Button>
               </CardContent>
