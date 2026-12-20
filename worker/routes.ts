@@ -4,7 +4,8 @@ import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
 import {
   schools, users, complianceItems, threats, incidents, incidentActions, trainingCourses,
-  trainingProgress, newsArticles, auditLog, mediaConsents,
+  trainingProgress, newsArticles, auditLog, mediaConsents, playbookChecks, paymentChecks,
+  playbookTickSchema, createPaymentCheckSchema, updatePaymentCheckSchema,
   createConsentSchema, updateConsentSchema, withdrawConsentSchema, type MediaConsent,
   loginSchema, changePasswordSchema, forgotPasswordSchema, resetPasswordSchema, passwordResetTokens, createUserSchema, updateUserSchema, updateComplianceSchema,
   createIncidentSchema, updateIncidentSchema, createIncidentActionSchema, updateIncidentActionSchema,
@@ -23,6 +24,7 @@ import {
 import { sendMail, passwordResetMail } from "./mail";
 import { breachClock, NDPC_DEADLINE_HOURS } from "@shared/breach";
 import { breachNotices } from "./breach-notices";
+import { PLAYBOOKS, PLAYBOOK_CATEGORIES, findPlaybook } from "@shared/playbooks";
 import { readFeed, checkIPReputation, RSS_FEEDS, type LiveNewsItem, type OTXThreat } from "./feeds";
 import type { AppEnv } from "./env";
 
@@ -921,6 +923,125 @@ authed.delete("/consents/:id", requireRole("admin", "dpo"), async (c) => {
   return c.json({ deleted: true });
 });
 
+// ─── Safety kits ───────────────────────────────────
+// Checklists anyone in the school can work through; ticks are shared by the whole school.
+async function playbookTicks(c: C, slug?: string) {
+  const where = slug
+    ? and(eq(playbookChecks.schoolId, c.var.user.schoolId), eq(playbookChecks.playbook, slug))
+    : eq(playbookChecks.schoolId, c.var.user.schoolId);
+  return c.var.db.select().from(playbookChecks).where(where);
+}
+
+function loadPlaybook(c: C) {
+  const playbook = findPlaybook(c.req.param("slug") ?? "");
+  if (!playbook) throw new HTTPException(404, { message: "Safety kit not found" });
+  return playbook;
+}
+
+authed.get("/playbooks", async (c) => {
+  const ticks = await playbookTicks(c);
+  return c.json({
+    categories: PLAYBOOK_CATEGORIES,
+    playbooks: PLAYBOOKS.map((p) => {
+      const keys = new Set(p.items.map((i) => i.key));
+      return {
+        slug: p.slug,
+        title: p.title,
+        category: p.category,
+        audience: p.audience,
+        summary: p.summary,
+        itemCount: p.items.length,
+        doneCount: ticks.filter((t) => t.playbook === p.slug && keys.has(t.itemKey)).length,
+        messageCount: p.messages?.length ?? 0,
+      };
+    }),
+  });
+});
+
+authed.get("/playbooks/:slug", async (c) => {
+  const playbook = loadPlaybook(c);
+  const ticks = await playbookTicks(c, playbook.slug);
+  const done = Object.fromEntries(ticks.map((t) => [t.itemKey, { doneBy: t.doneBy, doneAt: t.doneAt }]));
+  return c.json({ ...playbook, done });
+});
+
+authed.put("/playbooks/:slug/items/:key", async (c) => {
+  const playbook = loadPlaybook(c);
+  const key = c.req.param("key");
+  const item = playbook.items.find((i) => i.key === key);
+  if (!item) throw new HTTPException(404, { message: "Checklist item not found" });
+  const { done } = await body(c, playbookTickSchema);
+  const where = and(
+    eq(playbookChecks.schoolId, c.var.user.schoolId),
+    eq(playbookChecks.playbook, playbook.slug),
+    eq(playbookChecks.itemKey, item.key),
+  );
+  if (done) {
+    await c.var.db
+      .insert(playbookChecks)
+      .values({ schoolId: c.var.user.schoolId, playbook: playbook.slug, itemKey: item.key, doneBy: c.var.user.name, doneAt: now() })
+      .onConflictDoNothing();
+  } else {
+    await c.var.db.delete(playbookChecks).where(where);
+  }
+  await audit(c, done ? "playbook_item_done" : "playbook_item_undone", "playbook", null, `${playbook.title}: ${item.key}`);
+  const [row] = await c.var.db.select().from(playbookChecks).where(where);
+  return c.json({ key: item.key, done: !!row, doneBy: row?.doneBy ?? null, doneAt: row?.doneAt ?? null });
+});
+
+/** Clears a kit's ticks, e.g. before the next exam or the next term. */
+authed.post("/playbooks/:slug/reset", requireRole("admin", "dpo"), async (c) => {
+  const playbook = loadPlaybook(c);
+  await c.var.db
+    .delete(playbookChecks)
+    .where(and(eq(playbookChecks.schoolId, c.var.user.schoolId), eq(playbookChecks.playbook, playbook.slug)));
+  await audit(c, "playbook_reset", "playbook", null, `Started "${playbook.title}" again`);
+  return c.json({ reset: true });
+});
+
+// ─── Payment check log (bursar) ────────────────────
+// Admins and DPOs see the whole school's log; everyone else sees the checks they recorded.
+const canSeeAllPaymentChecks = (c: C) => ["admin", "dpo"].includes(c.var.user.role);
+
+authed.get("/payment-checks", async (c) => {
+  const { db, user } = c.var;
+  const where = canSeeAllPaymentChecks(c)
+    ? eq(paymentChecks.schoolId, user.schoolId)
+    : and(eq(paymentChecks.schoolId, user.schoolId), eq(paymentChecks.checkedById, user.id));
+  return c.json(await db.select().from(paymentChecks).where(where).orderBy(desc(paymentChecks.createdAt)).limit(200));
+});
+
+authed.post("/payment-checks", async (c) => {
+  const data = await body(c, createPaymentCheckSchema);
+  const at = now();
+  const [row] = await c.var.db
+    .insert(paymentChecks)
+    .values({
+      ...data,
+      schoolId: c.var.user.schoolId,
+      checkedBy: c.var.user.name,
+      checkedById: c.var.user.id,
+      createdAt: at,
+      updatedAt: at,
+    })
+    .returning();
+  await audit(c, "payment_check_recorded", "payment_check", row.id, `Payment check #${row.id}: ${row.outcome.replace(/_/g, " ")}`);
+  return c.json(row, 201);
+});
+
+authed.put("/payment-checks/:id", async (c) => {
+  const id = idParam(c);
+  const data = await body(c, updatePaymentCheckSchema);
+  const { db, user } = c.var;
+  const owned = canSeeAllPaymentChecks(c)
+    ? and(eq(paymentChecks.id, id), eq(paymentChecks.schoolId, user.schoolId))
+    : and(eq(paymentChecks.id, id), eq(paymentChecks.schoolId, user.schoolId), eq(paymentChecks.checkedById, user.id));
+  const [row] = await db.update(paymentChecks).set({ ...data, updatedAt: now() }).where(owned).returning();
+  if (!row) throw new HTTPException(404, { message: "Payment check not found" });
+  await audit(c, "payment_check_updated", "payment_check", id, `Payment check #${id}: ${row.outcome.replace(/_/g, " ")}`);
+  return c.json(row);
+});
+
 // ─── News ──────────────────────────────────────────
 authed.get("/news", async (c) => {
   const live = ((await readFeed<LiveNewsItem[]>(c.var.db, "news"))?.data ?? []).slice(0, 10);
@@ -1115,7 +1236,7 @@ authed.get("/settings", async (c) => {
  */
 authed.get("/settings/export", requireRole("admin"), async (c) => {
   const { db, user } = c.var;
-  const [[school], members, items, incidentList, actions, progress, auditEntries, consentRows] = await Promise.all([
+  const [[school], members, items, incidentList, actions, progress, auditEntries, consentRows, ticks, payments] = await Promise.all([
     db.select().from(schools).where(eq(schools.id, user.schoolId)),
     db.select().from(users).where(eq(users.schoolId, user.schoolId)).orderBy(asc(users.id)),
     db.select().from(complianceItems).where(eq(complianceItems.schoolId, user.schoolId)).orderBy(asc(complianceItems.id)),
@@ -1135,6 +1256,8 @@ authed.get("/settings/export", requireRole("admin"), async (c) => {
       .orderBy(asc(trainingProgress.id)),
     db.select().from(auditLog).where(eq(auditLog.schoolId, user.schoolId)).orderBy(asc(auditLog.id)),
     db.select().from(mediaConsents).where(eq(mediaConsents.schoolId, user.schoolId)).orderBy(asc(mediaConsents.id)),
+    db.select().from(playbookChecks).where(eq(playbookChecks.schoolId, user.schoolId)).orderBy(asc(playbookChecks.id)),
+    db.select().from(paymentChecks).where(eq(paymentChecks.schoolId, user.schoolId)).orderBy(asc(paymentChecks.id)),
   ]);
   if (!school) throw new HTTPException(404, { message: "School not found" });
   if (!user.isDemo) await audit(c, "data_exported", "school", school.id, "Downloaded all school data");
@@ -1154,6 +1277,8 @@ authed.get("/settings/export", requireRole("admin"), async (c) => {
     trainingProgress: progress.map((p) => ({ ...p.progress, courseTitle: p.courseTitle })),
     auditLog: auditEntries,
     mediaConsents: consentRows.map((r) => consentView(r)),
+    safetyKitTicks: ticks,
+    paymentChecks: payments,
   });
 });
 

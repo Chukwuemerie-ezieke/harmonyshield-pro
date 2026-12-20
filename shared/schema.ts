@@ -245,6 +245,48 @@ export const mediaConsents = sqliteTable(
 );
 export type MediaConsent = typeof mediaConsents.$inferSelect;
 
+// ─── Safety kits ──────────────────────────────────────
+// Each school's ticks on the checklists in shared/playbooks.ts.
+export const playbookChecks = sqliteTable(
+  "playbook_checks",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    schoolId: integer("school_id").notNull().references(() => schools.id, { onDelete: "cascade" }),
+    playbook: text("playbook").notNull(),
+    itemKey: text("item_key").notNull(),
+    doneBy: text("done_by").notNull(),
+    doneAt: text("done_at").notNull(),
+  },
+  (t) => [uniqueIndex("playbook_checks_school_item_idx").on(t.schoolId, t.playbook, t.itemKey)],
+);
+
+// The bursar's log of checks on payment requests and bank-detail changes. Never holds account numbers.
+export const PAYMENT_REQUEST_CHANNELS = ["email", "sms", "whatsapp", "phone_call", "letter", "in_person"] as const;
+export const PAYMENT_CHECK_OUTCOMES = ["pending", "confirmed_genuine", "suspected_fraud"] as const;
+
+export const paymentChecks = sqliteTable(
+  "payment_checks",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    schoolId: integer("school_id").notNull().references(() => schools.id, { onDelete: "cascade" }),
+    /** Who would be paid, e.g. "Uniform supplier". */
+    payee: text("payee").notNull(),
+    /** What was asked, e.g. "New bank account for next invoice". */
+    request: text("request").notNull(),
+    receivedVia: text("received_via").notNull(),
+    amountNaira: integer("amount_naira"),
+    /** Called back on a number already on file, not one in the message. */
+    calledBack: integer("called_back", { mode: "boolean" }).notNull().default(false),
+    outcome: text("outcome").notNull(),
+    notes: text("notes"),
+    checkedBy: text("checked_by").notNull(),
+    checkedById: integer("checked_by_id"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [index("payment_checks_school_idx").on(t.schoolId)],
+);
+
 // ─── Live feed cache (filled by the cron trigger) ─────
 export const feedCache = sqliteTable("feed_cache", {
   key: text("key").primaryKey(),
@@ -396,6 +438,33 @@ export const updateConsentSchema = z.object(consentFields).partial();
 
 export const withdrawConsentSchema = z.object({
   note: shortText(500).optional().nullable(),
+});
+
+export const playbookTickSchema = z.object({ done: z.boolean() });
+
+/**
+ * Rejects text holding 10 or more digits in a row (spaces allowed): a Nigerian bank account
+ * number (NUBAN), a card number or a phone number. The log describes the change instead.
+ */
+const noAccountNumbers = (max: number) =>
+  shortText(max).refine((v) => !/(?:\d ?){10,}/.test(v), {
+    message: "Do not record bank account, card or phone numbers here. Describe the change instead, e.g. \"new account at another bank\".",
+  });
+
+export const createPaymentCheckSchema = z.object({
+  payee: noAccountNumbers(120).pipe(z.string().min(2)),
+  request: noAccountNumbers(300).pipe(z.string().min(5)),
+  receivedVia: z.enum(PAYMENT_REQUEST_CHANNELS),
+  amountNaira: z.coerce.number().int().min(0).max(100_000_000_000).optional().nullable(),
+  calledBack: z.boolean(),
+  outcome: z.enum(PAYMENT_CHECK_OUTCOMES),
+  notes: noAccountNumbers(1000).optional().nullable(),
+});
+
+export const updatePaymentCheckSchema = z.object({
+  calledBack: z.boolean().optional(),
+  outcome: z.enum(PAYMENT_CHECK_OUTCOMES).optional(),
+  notes: noAccountNumbers(1000).optional().nullable(),
 });
 
 export const updateSettingsSchema = z.object({

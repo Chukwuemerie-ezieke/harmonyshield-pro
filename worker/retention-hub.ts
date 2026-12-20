@@ -1,5 +1,5 @@
 import { lt, or } from "drizzle-orm";
-import { mediaConsents } from "@shared/schema";
+import { mediaConsents, paymentChecks } from "@shared/schema";
 import type { Database } from "./db";
 
 /**
@@ -8,10 +8,14 @@ import type { Database } from "./db";
  * if a photo it used is questioned, and then deleted.
  */
 export const CONSENT_RETENTION_DAYS = 365;
+/** The bursar's payment check log: two years, long enough to look back over a dispute. */
+export const PAYMENT_CHECK_RETENTION_DAYS = 730;
 
 export async function purgeHubRecords(db: Database, now = new Date()) {
   const cutoff = new Date(now.getTime() - CONSENT_RETENTION_DAYS * 86_400_000);
   await db
     .delete(mediaConsents)
     .where(or(lt(mediaConsents.validUntil, cutoff.toISOString().slice(0, 10)), lt(mediaConsents.withdrawnAt, cutoff.toISOString())));
+  const paymentCutoff = new Date(now.getTime() - PAYMENT_CHECK_RETENTION_DAYS * 86_400_000).toISOString();
+  await db.delete(paymentChecks).where(lt(paymentChecks.createdAt, paymentCutoff));
 }
