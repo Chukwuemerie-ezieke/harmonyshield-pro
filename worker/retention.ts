@@ -25,3 +25,9 @@ export async function purgeOldRecords(db: Database, now = new Date()) {
     );
   await db.delete(auditLog).where(lt(auditLog.timestamp, daysAgo(AUDIT_LOG_RETENTION_DAYS, now)));
 }
+
+/** True for the first 15-minute run after 02:00 UTC (the free-plan test version has one cron trigger only). */
+export function isRetentionWindow(scheduledTime: number): boolean {
+  const t = new Date(scheduledTime);
+  return t.getUTCHours() === 2 && t.getUTCMinutes() < 15;
+}
