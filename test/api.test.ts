@@ -294,6 +294,7 @@ test("a reset link sets a new password once, ends old sessions and then stops wo
 
   const left = d1<{ n: number }>(`select count(*) as n from password_reset_tokens where user_id = ${userId}`);
   assert.equal(left[0].n, 0, "used and leftover links are removed");
+});
 
 test("admins and DPOs see training completion for their own school only", async () => {
   const r = await call("GET", "/api/training/team", { token: admin });
