@@ -27,6 +27,7 @@ interface TeamMember {
   department: string | null;
   isActive: boolean;
   lastLoginAt: string | null;
+  twoStepEnabled?: boolean;
 }
 
 function generatePassword(): string {
@@ -70,6 +71,15 @@ export function TeamSettings() {
     onError: (err: Error) => toast({ title: "Update failed", description: err.message, variant: "destructive" }),
   });
 
+  const resetTwoStep = useMutation({
+    mutationFn: async (id: number) => apiRequest("POST", `/api/users/${id}/two-step/reset`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/users"] });
+      toast({ title: "Two-step sign-in reset", description: "They have been signed out and can set it up again." });
+    },
+    onError: (err: Error) => toast({ title: "Reset failed", description: err.message, variant: "destructive" }),
+  });
+
   const openDialog = () => {
     setCreated(null);
     setForm((f) => ({ ...f, password: generatePassword() }));
@@ -99,6 +109,9 @@ export function TeamSettings() {
               <p className="text-xs text-muted-foreground break-all">{m.email}</p>
             </div>
             {!m.isActive && <Badge variant="outline" className="text-[10px]">Deactivated</Badge>}
+            {m.twoStepEnabled && (
+              <Badge variant="outline" className="text-[10px] bg-green-500/10 text-green-600 border-green-200">Two-step on</Badge>
+            )}
             {isAdmin && m.id !== user?.id && !user?.isDemo ? (
               <>
                 <Select value={m.role} onValueChange={(role) => updateMutation.mutate({ id: m.id, data: { role: role as Role } })}>
@@ -117,6 +130,21 @@ export function TeamSettings() {
                 >
                   {m.isActive ? "Deactivate" : "Reactivate"}
                 </Button>
+                {m.twoStepEnabled && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 text-xs"
+                    disabled={resetTwoStep.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Reset two-step sign-in for ${m.name}? Only do this if they lost their phone and recovery codes. They will be signed out.`)) {
+                        resetTwoStep.mutate(m.id);
+                      }
+                    }}
+                  >
+                    Reset two-step
+                  </Button>
+                )}
               </>
             ) : (
               <Badge variant="outline" className="text-[10px]">{ROLE_LABELS[m.role] ?? m.role}</Badge>

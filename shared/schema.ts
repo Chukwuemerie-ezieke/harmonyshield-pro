@@ -15,6 +15,8 @@ export const schools = sqliteTable("schools", {
   studentCount: integer("student_count").default(0),
   ndpcRegNumber: text("ndpc_reg_number"),
   isDemo: integer("is_demo", { mode: "boolean" }).notNull().default(false),
+  // When on, admins and DPOs must use two-step sign-in before they can use the app.
+  requireTwoStep: integer("require_two_step", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull(),
 });
 export type School = typeof schools.$inferSelect;
@@ -39,13 +41,19 @@ export const users = sqliteTable(
     // Set when someone else chose the password (first admin, staff added by an admin).
     // The user must pick their own before they can use the app.
     mustChangePassword: integer("must_change_password", { mode: "boolean" }).notNull().default(false),
+    // Two-step sign-in with an authenticator app (TOTP, RFC 6238). The secret and the hashed
+    // recovery codes never leave the server; last_step stops a code being used twice.
+    twoStepEnabled: integer("two_step_enabled", { mode: "boolean" }).notNull().default(false),
+    twoStepSecret: text("two_step_secret"),
+    twoStepLastStep: integer("two_step_last_step"),
+    twoStepRecoveryCodes: text("two_step_recovery_codes"),
     lastLoginAt: text("last_login_at"),
     createdAt: text("created_at").notNull(),
   },
   (t) => [uniqueIndex("users_email_idx").on(t.email), index("users_school_idx").on(t.schoolId)],
 );
 export type User = typeof users.$inferSelect;
-export type PublicUser = Omit<User, "password" | "tokenVersion">;
+export type PublicUser = Omit<User, "password" | "tokenVersion" | "twoStepSecret" | "twoStepLastStep" | "twoStepRecoveryCodes">;
 
 // ─── Password reset tokens ────────────────────────────
 // Only a SHA-256 hash of the token is stored; tokens are single-use and short-lived.
@@ -225,6 +233,23 @@ export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(200),
   newPassword: passwordSchema,
 });
+
+/** A 6-digit authenticator code, or a recovery code such as "k7mq-2xwp". */
+const twoStepCode = z.string().trim().min(6).max(20);
+
+export const twoStepLoginSchema = z.object({
+  challenge: z.string().min(20).max(2000),
+  code: twoStepCode,
+});
+
+export const twoStepCodeSchema = z.object({ code: twoStepCode });
+
+export const twoStepDisableSchema = z.object({
+  password: z.string().min(1).max(200),
+  code: twoStepCode,
+});
+
+export const requireTwoStepSchema = z.object({ required: z.boolean() });
 
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254),

@@ -8,10 +8,17 @@ import {
   loginSchema, changePasswordSchema, forgotPasswordSchema, resetPasswordSchema, passwordResetTokens, createUserSchema, updateUserSchema, updateComplianceSchema,
   createIncidentSchema, updateIncidentSchema, createIncidentActionSchema, updateIncidentActionSchema,
   trainingProgressSchema, quizSubmissionSchema, updateSettingsSchema, ipSchema,
+  twoStepLoginSchema, twoStepCodeSchema, twoStepDisableSchema, requireTwoStepSchema,
   type User, type PublicUser,
 } from "@shared/schema";
 import { hashPassword, verifyPassword } from "@shared/password";
-import { issueToken, requireAuth, requireRole, demoReadOnly, requirePasswordChosen, clientIp } from "./auth";
+import {
+  issueToken, requireAuth, requireRole, demoReadOnly, requirePasswordChosen, clientIp,
+  issueTwoStepChallenge, readTwoStepChallenge, requireTwoStepSetUp, mustSetUpTwoStep, TWO_STEP_REQUIRED_ROLES,
+} from "./auth";
+import {
+  matchCode, newTwoStepSecret, otpauthUrl, newRecoveryCodes, hashRecoveryCode, readRecoveryHashes,
+} from "./two-step";
 import { sendMail, passwordResetMail } from "./mail";
 import { readFeed, checkIPReputation, RSS_FEEDS, type LiveNewsItem, type OTXThreat } from "./feeds";
 import type { AppEnv } from "./env";
@@ -42,7 +49,7 @@ function idParam(c: C, name = "id"): number {
 }
 
 function publicUser(u: User): PublicUser {
-  const { password: _p, tokenVersion: _v, ...rest } = u;
+  const { password: _p, tokenVersion: _v, twoStepSecret: _s, twoStepLastStep: _l, twoStepRecoveryCodes: _r, ...rest } = u;
   return rest;
 }
 
@@ -117,15 +124,83 @@ api.post("/auth/login", async (c) => {
   const [school] = await c.var.db.select({ isDemo: schools.isDemo }).from(schools).where(eq(schools.id, user.schoolId));
   if (school?.isDemo) throw new HTTPException(401, { message: "Invalid email or password" });
 
+  // Two-step sign-in: the password was right, but no session until the authenticator code is too.
+  if (user.twoStepEnabled && user.twoStepSecret) {
+    return c.json({ twoStepRequired: true, challenge: await issueTwoStepChallenge(c.env, user.id, user.tokenVersion) });
+  }
+  return finishLogin(c, user, false);
+});
+
+async function finishLogin(c: C, user: User, usedTwoStep: boolean) {
+  const [school] = await c.var.db.select({ requireTwoStep: schools.requireTwoStep }).from(schools).where(eq(schools.id, user.schoolId));
   await c.var.db.update(users).set({ lastLoginAt: now() }).where(eq(users.id, user.id));
   await c.var.db.insert(auditLog).values({
     schoolId: user.schoolId, userId: user.id, action: "user_login", entityType: "user", entityId: user.id,
-    details: `Login from ${clientIp(c)}`, timestamp: now(),
+    // Kept as "Login from <IP>" so the 90-day job can remove the address (retention.ts).
+    details: `Login from ${clientIp(c)}${usedTwoStep ? " with two-step sign-in" : ""}`, timestamp: now(),
   });
 
   const token = await issueToken(c.env, user.id, user.tokenVersion);
-  return c.json({ token, user: { ...publicUser(user), isDemo: false } });
+  const mustSetUp = mustSetUpTwoStep({ ...user, isDemo: false, requireTwoStep: !!school?.requireTwoStep });
+  return c.json({ token, user: { ...publicUser(user), isDemo: false, mustSetUpTwoStep: mustSetUp } });
+}
+
+/** Second step of sign-in: the challenge from /auth/login plus an authenticator or recovery code. */
+api.post("/auth/login/two-step", async (c) => {
+  const { challenge, code } = await body(c, twoStepLoginSchema);
+  const { userId, tokenVersion } = await readTwoStepChallenge(c.env, challenge);
+  await rateLimit(c.env.LOGIN_LIMITER, `two-step:${userId}`);
+
+  const [user] = await c.var.db.select().from(users).where(eq(users.id, userId)).limit(1);
+  if (!user || !user.isActive || user.tokenVersion !== tokenVersion || !user.twoStepEnabled || !user.twoStepSecret) {
+    throw new HTTPException(401, { message: "Your sign-in has expired. Please enter your password again." });
+  }
+  const how = await useTwoStepCode(c, user, code);
+  if (!how) {
+    await c.var.db.insert(auditLog).values({
+      schoolId: user.schoolId, userId: user.id, action: "two_step_failed", entityType: "user", entityId: user.id,
+      details: "Wrong two-step sign-in code", timestamp: now(),
+    });
+    throw new HTTPException(401, { message: "That code is not right. Check the code in your authenticator app and try again." });
+  }
+  if (how === "recovery") {
+    await c.var.db.insert(auditLog).values({
+      schoolId: user.schoolId, userId: user.id, action: "two_step_recovery_code_used", entityType: "user", entityId: user.id,
+      details: "Signed in with a recovery code", timestamp: now(),
+    });
+  }
+  return finishLogin(c, user, true);
 });
+
+/**
+ * Accepts a fresh authenticator code or an unused recovery code for this user, and records it
+ * as used so it cannot be replayed. Returns how the user got in, or null for a wrong code.
+ */
+async function useTwoStepCode(c: C, user: User, code: string): Promise<"app" | "recovery" | null> {
+  if (!user.twoStepSecret) return null;
+  const digits = code.replace(/\s/g, "");
+  if (/^\d{6}$/.test(digits)) {
+    const step = await matchCode(user.twoStepSecret, digits, user.twoStepLastStep ?? null);
+    if (step === null) return null;
+    // Claim the step atomically, so two requests with the same code cannot both succeed.
+    const [claimed] = await c.var.db
+      .update(users)
+      .set({ twoStepLastStep: step })
+      .where(and(eq(users.id, user.id), sql`coalesce(${users.twoStepLastStep}, -1) < ${step}`))
+      .returning({ id: users.id });
+    return claimed ? "app" : null;
+  }
+  const hashes = readRecoveryHashes(user.twoStepRecoveryCodes);
+  const hash = await hashRecoveryCode(digits);
+  if (!hashes.includes(hash)) return null;
+  const remaining = JSON.stringify(hashes.filter((h) => h !== hash));
+  const [claimed] = await c.var.db
+    .update(users)
+    .set({ twoStepRecoveryCodes: remaining })
+    .where(and(eq(users.id, user.id), eq(users.twoStepRecoveryCodes, user.twoStepRecoveryCodes!)))
+    .returning({ id: users.id });
+  return claimed ? "recovery" : null;
+}
 
 // ─── Forgot / reset password ───────────────────────
 const RESET_TTL_MINUTES = 30;
@@ -245,14 +320,94 @@ api.post("/auth/demo", async (c) => {
 // AUTHENTICATED
 // ═══════════════════════════════════════════════════
 const authed = new Hono<AppEnv>();
-authed.use("*", requireAuth, requirePasswordChosen, demoReadOnly, async (c, next) => {
+authed.use("*", requireAuth, requirePasswordChosen, requireTwoStepSetUp, demoReadOnly, async (c, next) => {
   await rateLimit(c.env.API_LIMITER, `user:${c.var.user.id}`);
   await next();
 });
 
 authed.get("/auth/me", async (c) => {
   const [u] = await c.var.db.select().from(users).where(eq(users.id, c.var.user.id));
-  return c.json({ ...publicUser(u), isDemo: c.var.user.isDemo });
+  return c.json({
+    ...publicUser(u),
+    isDemo: c.var.user.isDemo,
+    mustSetUpTwoStep: c.var.user.mustSetUpTwoStep,
+    recoveryCodesLeft: u.twoStepEnabled ? readRecoveryHashes(u.twoStepRecoveryCodes).length : 0,
+  });
+});
+
+// ─── Two-step sign-in (authenticator app) ──────────
+/** Starts set-up: a new secret the user adds to their authenticator app. It is only switched on by /enable. */
+authed.post("/auth/two-step/setup", async (c) => {
+  const [u] = await c.var.db.select().from(users).where(eq(users.id, c.var.user.id));
+  if (u.twoStepEnabled) throw new HTTPException(400, { message: "Two-step sign-in is already on" });
+  const secret = newTwoStepSecret();
+  await c.var.db
+    .update(users)
+    .set({ twoStepSecret: secret, twoStepLastStep: null, twoStepRecoveryCodes: null })
+    .where(eq(users.id, u.id));
+  return c.json({ secret, otpauthUrl: otpauthUrl(secret, u.email) });
+});
+
+/** Finishes set-up once the user types a code from their app. Returns recovery codes, shown once. */
+authed.post("/auth/two-step/enable", async (c) => {
+  const { code } = await body(c, twoStepCodeSchema);
+  await rateLimit(c.env.LOGIN_LIMITER, `two-step-enable:${c.var.user.id}`);
+  const [u] = await c.var.db.select().from(users).where(eq(users.id, c.var.user.id));
+  if (u.twoStepEnabled) throw new HTTPException(400, { message: "Two-step sign-in is already on" });
+  if (!u.twoStepSecret) throw new HTTPException(400, { message: "Start set-up first" });
+  const step = await matchCode(u.twoStepSecret, code.replace(/\s/g, ""), null);
+  if (step === null) {
+    throw new HTTPException(400, { message: "That code is not right. Check that your phone's time is set automatically and try the newest code." });
+  }
+  const recoveryCodes = newRecoveryCodes();
+  await c.var.db
+    .update(users)
+    .set({
+      twoStepEnabled: true,
+      twoStepLastStep: step,
+      twoStepRecoveryCodes: JSON.stringify(await Promise.all(recoveryCodes.map(hashRecoveryCode))),
+    })
+    .where(eq(users.id, u.id));
+  await audit(c, "two_step_enabled", "user", u.id, "Turned on two-step sign-in");
+  return c.json({ recoveryCodes });
+});
+
+/** Replaces all recovery codes (the old ones stop working). Needs a current code. */
+authed.post("/auth/two-step/recovery-codes", async (c) => {
+  const { code } = await body(c, twoStepCodeSchema);
+  await rateLimit(c.env.LOGIN_LIMITER, `two-step-codes:${c.var.user.id}`);
+  const [u] = await c.var.db.select().from(users).where(eq(users.id, c.var.user.id));
+  if (!u.twoStepEnabled) throw new HTTPException(400, { message: "Two-step sign-in is not on" });
+  if (!(await useTwoStepCode(c, u, code))) throw new HTTPException(400, { message: "That code is not right" });
+  const recoveryCodes = newRecoveryCodes();
+  await c.var.db
+    .update(users)
+    .set({ twoStepRecoveryCodes: JSON.stringify(await Promise.all(recoveryCodes.map(hashRecoveryCode))) })
+    .where(eq(users.id, u.id));
+  await audit(c, "two_step_recovery_codes_replaced", "user", u.id, "Made new two-step recovery codes");
+  return c.json({ recoveryCodes });
+});
+
+/** Turns two-step sign-in off. Needs the password and a current code. */
+authed.post("/auth/two-step/disable", async (c) => {
+  const { password, code } = await body(c, twoStepDisableSchema);
+  await rateLimit(c.env.LOGIN_LIMITER, `two-step-disable:${c.var.user.id}`);
+  const [[u], [school]] = await Promise.all([
+    c.var.db.select().from(users).where(eq(users.id, c.var.user.id)),
+    c.var.db.select({ requireTwoStep: schools.requireTwoStep }).from(schools).where(eq(schools.id, c.var.user.schoolId)),
+  ]);
+  if (!u.twoStepEnabled) throw new HTTPException(400, { message: "Two-step sign-in is not on" });
+  if (school?.requireTwoStep && TWO_STEP_REQUIRED_ROLES.includes(u.role)) {
+    throw new HTTPException(400, { message: "Your school requires two-step sign-in for admins and Data Protection Officers." });
+  }
+  if (!(await verifyPassword(password, u.password))) throw new HTTPException(400, { message: "Password is incorrect" });
+  if (!(await useTwoStepCode(c, u, code))) throw new HTTPException(400, { message: "That code is not right" });
+  await c.var.db
+    .update(users)
+    .set({ twoStepEnabled: false, twoStepSecret: null, twoStepLastStep: null, twoStepRecoveryCodes: null })
+    .where(eq(users.id, u.id));
+  await audit(c, "two_step_disabled", "user", u.id, "Turned off two-step sign-in");
+  return c.json({ twoStepEnabled: false });
 });
 
 authed.post("/auth/change-password", async (c) => {
@@ -629,6 +784,28 @@ authed.patch("/users/:id", requireRole("admin"), async (c) => {
   return c.json(publicUser(updated));
 });
 
+/**
+ * For a staff member who lost their phone and recovery codes: turns their two-step sign-in off
+ * and ends their sessions. If the school requires it, they set it up again at their next sign-in.
+ */
+authed.post("/users/:id/two-step/reset", requireRole("admin"), async (c) => {
+  const id = idParam(c);
+  if (id === c.var.user.id) {
+    throw new HTTPException(400, { message: "To change your own two-step sign-in, use Settings → Two-step sign-in" });
+  }
+  const [updated] = await c.var.db
+    .update(users)
+    .set({
+      twoStepEnabled: false, twoStepSecret: null, twoStepLastStep: null, twoStepRecoveryCodes: null,
+      tokenVersion: sql`${users.tokenVersion} + 1` as unknown as number,
+    })
+    .where(and(eq(users.id, id), eq(users.schoolId, c.var.user.schoolId)))
+    .returning();
+  if (!updated) throw new HTTPException(404, { message: "User not found" });
+  await audit(c, "two_step_reset", "user", id, `Reset two-step sign-in for ${updated.email}`);
+  return c.json(publicUser(updated));
+});
+
 // ─── Report export ─────────────────────────────────
 /**
  * Everything the printable school report needs, for the caller's school only.
@@ -781,6 +958,22 @@ authed.get("/settings/export", requireRole("admin"), async (c) => {
     trainingProgress: progress.map((p) => ({ ...p.progress, courseTitle: p.courseTitle })),
     auditLog: auditEntries,
   });
+});
+
+/** Requires two-step sign-in for every admin and DPO in the school. The admin must have it on first. */
+authed.put("/settings/two-step", requireRole("admin"), async (c) => {
+  const { required } = await body(c, requireTwoStepSchema);
+  if (required && !c.var.user.twoStepEnabled) {
+    throw new HTTPException(400, { message: "Turn on two-step sign-in for your own account first." });
+  }
+  const [updated] = await c.var.db
+    .update(schools)
+    .set({ requireTwoStep: required })
+    .where(and(eq(schools.id, c.var.user.schoolId), ne(schools.isDemo, true)))
+    .returning();
+  if (!updated) throw new HTTPException(404, { message: "School not found" });
+  await audit(c, "settings_update", "school", updated.id, `${required ? "Required" : "Stopped requiring"} two-step sign-in for admins and DPOs`);
+  return c.json(updated);
 });
 
 authed.put("/settings", requireRole("admin"), async (c) => {

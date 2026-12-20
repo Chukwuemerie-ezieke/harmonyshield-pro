@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Shield, Eye, EyeOff, Loader2, PlayCircle } from "lucide-react";
+import { Shield, Eye, EyeOff, Loader2, PlayCircle, Smartphone } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 interface PublicConfig {
@@ -22,6 +22,10 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const { completeTwoStep } = useAuth();
+  // Set after a correct password when the account uses two-step sign-in.
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState("");
 
   const { data: config } = useQuery<PublicConfig>({ queryKey: ["/api/config"], staleTime: Infinity });
 
@@ -29,9 +33,33 @@ export default function Login() {
     e.preventDefault();
     setError("");
     try {
-      await login(email, password);
+      const result = await login(email, password);
+      if (result) {
+        setChallenge(result.twoStepChallenge);
+        setCode("");
+        return;
+      }
       toast({ title: "Welcome back", description: "Successfully signed in." });
     } catch (err: any) {
+      setError(err.message || "Sign in failed");
+    }
+  };
+
+  const handleTwoStep = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!challenge) return;
+    setError("");
+    try {
+      await completeTwoStep(challenge, code);
+      setPassword("");
+      toast({ title: "Welcome back", description: "Successfully signed in." });
+    } catch (err: any) {
+      const status = (err as { status?: number }).status;
+      // An expired challenge means starting again from the password.
+      if (status === 401 && /expired|too long|password again/i.test(err.message ?? "")) {
+        setChallenge(null);
+        setPassword("");
+      }
       setError(err.message || "Sign in failed");
     }
   };
@@ -77,6 +105,51 @@ export default function Login() {
             <h2 className="text-lg font-medium text-white text-center">Sign in to your school</h2>
           </CardHeader>
           <CardContent>
+            {challenge ? (
+              <form onSubmit={handleTwoStep} className="space-y-4" data-testid="form-two-step">
+                <div className="flex items-start gap-3 rounded-md bg-white/5 p-3 text-sm text-gray-300">
+                  <Smartphone className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
+                  <p>Open your authenticator app and enter the 6-digit code for HavonaShield. Lost your phone? Enter one of your recovery codes instead.</p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="two-step-code" className="text-gray-300">Code</Label>
+                  <Input
+                    id="two-step-code"
+                    data-testid="input-two-step-code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    placeholder="123456"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    className="bg-white/10 border-white/20 text-white placeholder:text-gray-500 tracking-widest"
+                    required
+                    minLength={6}
+                    maxLength={20}
+                  />
+                </div>
+                {error && (
+                  <p className="text-sm text-red-400 bg-red-500/10 px-3 py-2 rounded-md" role="alert" data-testid="text-error">
+                    {error}
+                  </p>
+                )}
+                <Button type="submit" data-testid="button-submit-two-step" className="w-full font-medium" disabled={isLoading}>
+                  {isLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null} Verify and sign in
+                </Button>
+                <button
+                  type="button"
+                  className="w-full text-center text-xs text-gray-400 hover:text-gray-300"
+                  onClick={() => {
+                    setChallenge(null);
+                    setPassword("");
+                    setError("");
+                  }}
+                >
+                  Use a different account
+                </button>
+                <p className="text-center text-xs text-gray-500">No phone and no recovery codes? Ask your school's HavonaShield administrator to reset your two-step sign-in.</p>
+              </form>
+            ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="email" className="text-gray-300">Email address</Label>
@@ -141,6 +214,7 @@ export default function Login() {
                 )}
               </Button>
             </form>
+            )}
 
             <div className="mt-5 text-center text-xs text-gray-400 space-y-2">
               <p>

@@ -19,6 +19,7 @@ import SettingsPage from "@/pages/settings";
 import ForgotPassword from "@/pages/forgot-password";
 import ResetPassword from "@/pages/reset-password";
 import ChoosePassword from "@/pages/choose-password";
+import SetUpTwoStep from "@/pages/set-up-two-step";
 
 function AppLayout() {
   const { isAuthenticated, user } = useAuth();
@@ -32,6 +33,10 @@ function AppLayout() {
 
   if (user?.mustChangePassword) {
     return <ChoosePassword />;
+  }
+
+  if (user?.mustSetUpTwoStep) {
+    return <SetUpTwoStep />;
   }
 
   return (

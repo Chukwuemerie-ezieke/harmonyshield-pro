@@ -14,6 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { TeamSettings, SecuritySettings } from "@/components/team-settings";
 import { DataExportSettings } from "@/components/data-export";
+import { TwoStepSettings } from "@/components/two-step";
 
 export default function SettingsPage() {
   const { user, hasRole } = useAuth();
@@ -189,6 +190,8 @@ export default function SettingsPage() {
       </Card>
 
       <SecuritySettings />
+
+      <TwoStepSettings />
 
       {canSeeTeam && <TeamSettings />}
 

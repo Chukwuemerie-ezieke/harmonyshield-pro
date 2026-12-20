@@ -46,14 +46,25 @@ export interface AuthUser {
   isDemo?: boolean;
   /** True when someone else set this password; the user must choose their own first. */
   mustChangePassword?: boolean;
+  twoStepEnabled?: boolean;
+  /** The school requires two-step sign-in for this user's role and it is not set up yet. */
+  mustSetUpTwoStep?: boolean;
+  recoveryCodesLeft?: number;
 }
+
+/** What signing in with a password gives back: a session, or a request for the authenticator code. */
+export type LoginResult = { twoStepChallenge: string } | null;
 
 interface AuthContextType {
   user: AuthUser | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  /** Resolves to a challenge when the account uses two-step sign-in; finish with completeTwoStep. */
+  login: (email: string, password: string) => Promise<LoginResult>;
+  completeTwoStep: (challenge: string, code: string) => Promise<void>;
+  /** Re-reads the signed-in user, e.g. after two-step sign-in is switched on or off. */
+  refreshUser: () => Promise<void>;
   loginDemo: () => Promise<void>;
   updateToken: (token: string) => void;
   /** After the user replaces a password someone else chose: store the new token and lift the block. */
@@ -114,13 +125,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [setAuthState]);
 
   const authenticate = useCallback(
-    async (path: string, body?: unknown) => {
+    async (path: string, body?: unknown): Promise<LoginResult> => {
       setIsLoading(true);
       try {
         const res = await apiRequest("POST", path, body);
-        const data = (await res.json()) as { token: string; user: AuthUser };
+        const data = (await res.json()) as { token: string; user: AuthUser } | { twoStepRequired: true; challenge: string };
+        if ("twoStepRequired" in data) return { twoStepChallenge: data.challenge };
         queryClient.clear();
         setAuthState(data.token, data.user);
+        return null;
       } finally {
         setIsLoading(false);
       }
@@ -129,7 +142,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const login = useCallback((email: string, password: string) => authenticate("/api/auth/login", { email, password }), [authenticate]);
-  const loginDemo = useCallback(() => authenticate("/api/auth/demo"), [authenticate]);
+  const completeTwoStep = useCallback(
+    async (challenge: string, code: string) => {
+      await authenticate("/api/auth/login/two-step", { challenge, code });
+    },
+    [authenticate],
+  );
+  const loginDemo = useCallback(async () => {
+    await authenticate("/api/auth/demo");
+  }, [authenticate]);
+  const refreshUser = useCallback(async () => {
+    const res = await apiRequest("GET", "/api/auth/me");
+    setAuthState(_globalToken, (await res.json()) as AuthUser);
+  }, [setAuthState]);
   const updateToken = useCallback((t: string) => setAuthState(t, user), [setAuthState, user]);
   const passwordChosen = useCallback(
     (t: string) => setAuthState(t, user ? { ...user, mustChangePassword: false } : user),
@@ -139,7 +164,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, token, isAuthenticated: !!token && !!user, isLoading, login, loginDemo, updateToken, passwordChosen, logout, hasRole }}
+      value={{
+        user, token, isAuthenticated: !!token && !!user, isLoading, login, completeTwoStep, refreshUser,
+        loginDemo, updateToken, passwordChosen, logout, hasRole,
+      }}
     >
       {children}
     </AuthContext.Provider>
