@@ -1,6 +1,6 @@
-# HavonaShield — Cybersecurity & NDPR Compliance for Nigerian Schools
+# HavonaShield — Cybersecurity & NDPA 2023 Compliance for Nigerian Schools
 
-**HavonaShield** ([havonashield.tech](https://havonashield.tech)) is a comprehensive cybersecurity compliance and threat management platform built specifically for Nigerian educational institutions. It helps schools achieve and maintain compliance with the **Nigeria Data Protection Regulation (NDPR)** while providing real-time threat monitoring, incident response workflows, and staff cybersecurity training — all through one unified dashboard.
+**HavonaShield** ([havonashield.tech](https://havonashield.tech)) is a comprehensive cybersecurity compliance and threat management platform built specifically for Nigerian educational institutions. It helps schools achieve and maintain compliance with the **Nigeria Data Protection Act 2023 (NDPA)** and the NDPC's **General Application and Implementation Directive 2025 (GAID)** while providing real-time threat monitoring, incident response workflows, and staff cybersecurity training — all through one unified dashboard.
 
 > Developed by **Harmony Digital Consults Ltd**
 
@@ -10,13 +10,13 @@
 
 HavonaShield addresses the growing cybersecurity challenges facing Nigerian schools. It provides:
 
-- **NDPR Compliance Management** — Track and manage 15 NDPR compliance controls with weighted scoring and deadline tracking. Each school gets a real-time compliance score out of 100%.
+- **NDPA 2023 Compliance Management** — Track 20 checklist items based on the NDPA and GAID, with weighted scoring and deadline tracking. Each school gets a real-time compliance score out of 100%.
 
 - **Real-Time Threat Monitoring** — Live feeds from verified cybersecurity sources (The Hacker News, BleepingComputer, Dark Reading, Krebs on Security) combined with threat intelligence from AlienVault OTX and IP reputation checks via AbuseIPDB.
 
 - **Incident Response Workflow** — A structured 6-step incident response process (Identify → Contain → Eradicate → Recover → Lessons → Close) with action tracking, affected system logging, and full audit trails.
 
-- **Staff Training & Awareness** — Cybersecurity training courses with quizzes, progress tracking, and pass/fail scoring. Covers phishing awareness, password security, data handling, and NDPR basics.
+- **Staff Training & Awareness** — Cybersecurity training courses with quizzes, progress tracking, and pass/fail scoring. Covers phishing awareness, password security, data handling, and NDPA 2023 basics.
 
 - **Multi-School Administration** — Manage multiple schools from a single platform. Each school has isolated data with its own compliance scores, incidents, and user accounts.
 
@@ -32,7 +32,7 @@ HavonaShield addresses the growing cybersecurity challenges facing Nigerian scho
 
 | Benefit | Description |
 |---------|-------------|
-| **Regulatory Compliance** | Stay compliant with NDPR/NDPC requirements — avoid fines and sanctions |
+| **Regulatory Compliance** | Meet NDPA 2023 and NDPC requirements — avoid fines and sanctions |
 | **Proactive Security** | Monitor live threats relevant to the education sector before they impact your school |
 | **Incident Readiness** | Structured response workflow ensures nothing is missed during a security incident |
 | **Staff Awareness** | Reduce human-error breaches by training staff on cybersecurity best practices |
@@ -81,7 +81,7 @@ Schools are onboarded by the platform operator (`npm run school:create`); there 
 | Threat intelligence | AlienVault OTX | `OTX_API_KEY` (free) |
 | IP reputation | AbuseIPDB | `ABUSEIPDB_API_KEY` (free tier) |
 
-Sample threats/news shown in the demo are illustrative, are clearly labelled **Sample**, and are never shown to real schools.
+Sample threats and news shown in the demo are invented, credited to a fictional source, clearly labelled **Sample**, and never shown to real schools.
 
 ## Project Structure
 

@@ -337,4 +337,22 @@ test("the printable report covers only the caller's school and leaves out report
   await call("POST", "/api/users", { token: admin, body: { name: "Report Staff", email, role: "staff", password: "ReportPass12" } });
   const staff = await loginAndChoosePassword(email, "ReportPass12", "ReportOwnPass3");
   assert.equal((await call("GET", "/api/reports/summary", { token: staff })).status, 403);
+
+test("checklist follows the NDPA 2023 and demo samples name no real organisations", async () => {
+  const items = await call("GET", "/api/compliance", { token: admin });
+  const keys = items.json.items.map((i: any) => i.itemKey);
+  for (const key of ["dcpmi_assess", "car_filing", "dpia", "breach_procedure", "cross_border"]) {
+    assert.ok(keys.includes(key), `checklist has ${key}`);
+  }
+  assert.ok(items.json.items.every((i: any) => !/NDPR/.test(`${i.title} ${i.description}`)), "no NDPR wording left");
+
+  const courses = await call("GET", "/api/training/courses", { token: admin });
+  assert.ok(courses.json.some((c: any) => c.title.includes("NDPA 2023")));
+
+  const news = await call("GET", "/api/news", { token: demo });
+  const threats = await call("GET", "/api/threats", { token: demo });
+  const samples = [...news.json, ...threats.json].filter((x: any) => x.isSample);
+  assert.ok(samples.length > 0);
+  assert.ok(samples.every((x: any) => /fictional/i.test(x.source)), "sample items credit a fictional source");
+  assert.ok(news.json.filter((n: any) => n.isSample).every((n: any) => !n.url), "sample news has no links");
 });
