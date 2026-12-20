@@ -82,7 +82,7 @@ export const api = new Hono<AppEnv>();
 // ═══════════════════════════════════════════════════
 
 api.get("/health", async (c) => {
-  await c.var.db.execute(sql`select 1`);
+  await c.var.db.run(sql`select 1`);
   return c.json({ status: "ok" });
 });
 
@@ -166,9 +166,9 @@ authed.get("/dashboard", async (c) => {
   const [items, schoolIncidents, courseCount, completed, threatList] = await Promise.all([
     db.select().from(complianceItems).where(eq(complianceItems.schoolId, user.schoolId)),
     db.select().from(incidents).where(eq(incidents.schoolId, user.schoolId)).orderBy(desc(incidents.createdAt)),
-    db.select({ n: sql<number>`count(*)::int` }).from(trainingCourses),
+    db.select({ n: sql<number>`count(*)` }).from(trainingCourses),
     db
-      .select({ n: sql<number>`count(*)::int` })
+      .select({ n: sql<number>`count(*)` })
       .from(trainingProgress)
       .where(and(eq(trainingProgress.userId, user.id), eq(trainingProgress.status, "completed"))),
     threatsFor(c),

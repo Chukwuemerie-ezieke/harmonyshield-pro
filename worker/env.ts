@@ -2,7 +2,8 @@ import type { Database } from "./db";
 
 export interface Env {
   ASSETS: Fetcher;
-  HYPERDRIVE: Hyperdrive;
+  /** Cloudflare D1 database (SQLite). */
+  DB: D1Database;
   /** Rate limiting bindings (optional so local dev without them still works). */
   LOGIN_LIMITER?: RateLimit;
   API_LIMITER?: RateLimit;

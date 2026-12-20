@@ -11,7 +11,7 @@
     "check": "tsc",
     "test": "tsx --test test/*.test.ts",
     "deploy": "vite build && wrangler deploy",
-    "db:generate": "drizzle-kit generate",
+    "db:new-migration": "wrangler d1 migrations create havonashield-db",
     "db:migrate": "tsx script/admin.ts migrate",
     "db:seed": "tsx script/admin.ts seed-courses",
     "db:seed-demo": "tsx script/admin.ts seed-demo",

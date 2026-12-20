@@ -13,16 +13,16 @@
     "run_worker_first": true
   },
 
-  // Postgres via Hyperdrive. Create with:
-  //   npx wrangler hyperdrive create havonashield-db --caching-disabled --connection-string="postgres://…"
-  // (caching MUST stay disabled: the app needs read-after-write consistency)
-  // then paste the returned id below.
-  "hyperdrive": [
+  // Cloudflare D1 (SQLite). Create once with:
+  //   npx wrangler d1 create havonashield-db --location weur
+  // then paste the returned database_id below. Schema changes are SQL files in ./migrations,
+  // applied with `npx wrangler d1 migrations apply havonashield-db --remote`.
+  "d1_databases": [
     {
-      "binding": "HYPERDRIVE",
-      "id": "REPLACE_WITH_HYPERDRIVE_ID",
-      // Used by `wrangler dev` only
-      "localConnectionString": "postgres://havona:havona@localhost:5432/havonashield"
+      "binding": "DB",
+      "database_name": "havonashield-db",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
     }
   ],
 
