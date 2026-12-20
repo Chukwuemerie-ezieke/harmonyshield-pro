@@ -357,6 +357,7 @@ test("checklist follows the NDPA 2023 and demo samples name no real organisation
   assert.ok(samples.length > 0);
   assert.ok(samples.every((x: any) => /fictional/i.test(x.source)), "sample items credit a fictional source");
   assert.ok(news.json.filter((n: any) => n.isSample).every((n: any) => !n.url), "sample news has no links");
+});
 
 test("an admin can download all of the school's data, without password hashes", async () => {
   const res = await fetch(`${BASE}/api/settings/export`, { headers: { Authorization: `Bearer ${admin}` } });
