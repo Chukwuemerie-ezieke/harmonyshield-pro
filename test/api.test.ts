@@ -697,3 +697,70 @@ test("expired and withdrawn consent records are deleted a year after they end", 
   }
   assert.deepEqual(left.map((r) => r.pupil), [`${mark}-recent`]);
 });
+
+test("safety kits: the whole school shares ticks, and an admin can start a kit again", async () => {
+  const list = await call("GET", "/api/playbooks", { token: admin });
+  assert.equal(list.status, 200);
+  const slugs = list.json.playbooks.map((p: any) => p.slug);
+  for (const slug of ["whatsapp-groups", "bursar-payment-check", "parent-awareness"]) assert.ok(slugs.includes(slug), `has ${slug}`);
+
+  const kit = await call("GET", "/api/playbooks/whatsapp-groups", { token: admin });
+  assert.equal(kit.status, 200);
+  assert.ok(kit.json.items.length >= 5);
+  assert.ok(kit.json.messages.every((m: any) => m.text.includes("[")), "messages carry placeholders to fill in");
+  assert.equal((await call("GET", "/api/playbooks/not-a-kit", { token: admin })).status, 404);
+
+  const email = `kitstaff${suffix}@test.ng`;
+  await call("POST", "/api/users", { token: admin, body: { name: "Kit Staff", email, role: "staff", password: "TempPass12345" } });
+  const staff = await loginAndChoosePassword(email, "TempPass12345", "KitStaffOwn12345");
+  const key = kit.json.items[0].key;
+  const ticked = await call("PUT", `/api/playbooks/whatsapp-groups/items/${key}`, { token: staff, body: { done: true } });
+  assert.equal(ticked.status, 200, JSON.stringify(ticked.json));
+  assert.equal(ticked.json.doneBy, "Kit Staff");
+  assert.equal((await call("PUT", `/api/playbooks/whatsapp-groups/items/${key}`, { token: staff, body: { done: true } })).status, 200, "ticking twice is fine");
+  assert.equal((await call("PUT", "/api/playbooks/whatsapp-groups/items/made_up", { token: staff, body: { done: true } })).status, 404);
+
+  const seenByAdmin = await call("GET", "/api/playbooks/whatsapp-groups", { token: admin });
+  assert.ok(seenByAdmin.json.done[key], "ticks are shared across the school");
+  const demoKit = await call("GET", "/api/playbooks/whatsapp-groups", { token: demo });
+  assert.equal(demoKit.json.done[key], undefined, "but not with other schools");
+  assert.equal((await call("PUT", `/api/playbooks/whatsapp-groups/items/${key}`, { token: demo, body: { done: true } })).status, 403);
+
+  assert.equal((await call("POST", "/api/playbooks/whatsapp-groups/reset", { token: staff })).status, 403);
+  assert.equal((await call("POST", "/api/playbooks/whatsapp-groups/reset", { token: admin })).status, 200);
+  const after = await call("GET", "/api/playbooks", { token: admin });
+  assert.equal(after.json.playbooks.find((p: any) => p.slug === "whatsapp-groups").doneCount, 0);
+});
+
+test("payment check log refuses account numbers and shows staff only their own checks", async () => {
+  const good = {
+    payee: "Uniform supplier", request: "Pay this term's invoice into a new account at another bank",
+    receivedVia: "whatsapp", amountNaira: 450000, calledBack: false, outcome: "pending",
+  };
+  const withNuban = await call("POST", "/api/payment-checks", { token: admin, body: { ...good, request: "Pay into 0123456789 at First Bank" } });
+  assert.equal(withNuban.status, 400);
+  assert.match(withNuban.json.message, /account/);
+  assert.equal((await call("POST", "/api/payment-checks", { token: admin, body: { ...good, notes: "Called 0803 123 4567" } })).status, 400);
+  assert.equal((await call("POST", "/api/payment-checks", { token: admin, body: { ...good, notes: "Invoice dated 2026-12-20" } })).status, 201, "dates are fine");
+
+  const email = `bursar${suffix}@test.ng`;
+  await call("POST", "/api/users", { token: admin, body: { name: "Test Bursar", email, role: "staff", password: "TempPass12345" } });
+  const bursar = await loginAndChoosePassword(email, "TempPass12345", "BursarOwnPass123");
+  const mine = await call("POST", "/api/payment-checks", { token: bursar, body: good });
+  assert.equal(mine.status, 201, JSON.stringify(mine.json));
+  const bursarList = await call("GET", "/api/payment-checks", { token: bursar });
+  assert.ok(bursarList.json.length >= 1 && bursarList.json.every((p: any) => p.checkedBy === "Test Bursar"), "staff see only their own checks");
+  const adminList = await call("GET", "/api/payment-checks", { token: admin });
+  assert.ok(adminList.json.some((p: any) => p.id === mine.json.id), "admins see the whole school's log");
+
+  const adminCheck = adminList.json.find((p: any) => p.checkedBy !== "Test Bursar");
+  assert.equal((await call("PUT", `/api/payment-checks/${adminCheck.id}`, { token: bursar, body: { outcome: "confirmed_genuine" } })).status, 404);
+  const confirmed = await call("PUT", `/api/payment-checks/${mine.json.id}`, { token: bursar, body: { outcome: "suspected_fraud", calledBack: true } });
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.json.outcome, "suspected_fraud");
+
+  const demoList = await call("GET", "/api/payment-checks", { token: demo });
+  assert.ok(!demoList.json.some((p: any) => p.id === mine.json.id));
+  const exported: any = await (await fetch(`${BASE}/api/settings/export`, { headers: { Authorization: `Bearer ${admin}` } })).json();
+  assert.ok(exported.paymentChecks.some((p: any) => p.id === mine.json.id));
+});
