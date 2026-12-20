@@ -2,7 +2,7 @@
   "name": "havonashield",
   "version": "1.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "scripts": {
     "dev": "npm run build:client && wrangler dev --port 8787 --local-upstream 127.0.0.1:8787",
     "dev:client": "vite",
