@@ -1,4 +1,4 @@
-import { Switch, Route, Router } from "wouter";
+import { Switch, Route, Router, useLocation } from "wouter";
 import { useHashLocation } from "wouter/use-hash-location";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -16,12 +16,22 @@ import Training from "@/pages/training";
 import IncidentResponse from "@/pages/incident-response";
 import Reports from "@/pages/reports";
 import SettingsPage from "@/pages/settings";
+import ForgotPassword from "@/pages/forgot-password";
+import ResetPassword from "@/pages/reset-password";
+import ChoosePassword from "@/pages/choose-password";
 
 function AppLayout() {
   const { isAuthenticated, user } = useAuth();
+  const [location] = useLocation();
 
   if (!isAuthenticated) {
+    if (location.startsWith("/forgot-password")) return <ForgotPassword />;
+    if (location.startsWith("/reset-password")) return <ResetPassword />;
     return <Login />;
+  }
+
+  if (user?.mustChangePassword) {
+    return <ChoosePassword />;
   }
 
   return (

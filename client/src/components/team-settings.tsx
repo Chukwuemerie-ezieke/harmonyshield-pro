@@ -132,7 +132,7 @@ export function TeamSettings() {
           </DialogHeader>
           {created ? (
             <div className="space-y-3 text-sm">
-              <p>Share these sign-in details securely (e.g. in person or by phone). They can change the password under Settings → Security.</p>
+              <p>Share these sign-in details securely (e.g. in person or by phone). They will be asked to choose their own password the first time they sign in.</p>
               <div className="rounded-md border p-3 font-mono text-xs space-y-1 break-all">
                 <div>Email: {created.email}</div>
                 <div>Temporary password: {created.password}</div>

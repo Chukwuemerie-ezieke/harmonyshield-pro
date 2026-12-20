@@ -7,6 +7,8 @@ export interface Env {
   /** Rate limiting bindings (optional so local dev without them still works). */
   LOGIN_LIMITER?: RateLimit;
   API_LIMITER?: RateLimit;
+  /** Cloudflare Email Service binding (send_email). Optional: without it, reset emails are skipped. */
+  EMAIL?: SendEmailBinding;
 
   // Secrets (wrangler secret put …)
   JWT_SECRET: string;
@@ -21,6 +23,22 @@ export interface Env {
   DEMO_HOSTS: string;
   APP_URL: string;
   DEMO_URL: string;
+  /** Sender address on a domain onboarded to Cloudflare Email Sending, e.g. no-reply@havonashield.tech */
+  EMAIL_FROM?: string;
+  /** Optional reply-to address for system emails. */
+  EMAIL_REPLY_TO?: string;
+}
+
+/** The structured form of the Cloudflare Email Service binding that this app uses. */
+export interface SendEmailBinding {
+  send(message: {
+    from: string | { email: string; name: string };
+    to: string | string[];
+    subject: string;
+    text?: string;
+    html?: string;
+    replyTo?: string | { email: string; name: string };
+  }): Promise<{ messageId: string }>;
 }
 
 export interface AuthUser {
@@ -30,6 +48,7 @@ export interface AuthUser {
   role: string;
   schoolId: number;
   isDemo: boolean;
+  mustChangePassword: boolean;
 }
 
 export type AppEnv = {

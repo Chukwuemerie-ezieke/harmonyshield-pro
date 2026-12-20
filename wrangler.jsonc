@@ -26,6 +26,10 @@
     }
   ],
 
+  // Cloudflare Email Service: password-reset emails. The sender domain in EMAIL_FROM must be
+  // onboarded first: `npx wrangler email sending enable <domain>`. Without it, resets are logged and skipped.
+  "send_email": [{ "name": "EMAIL" }],
+
   // Refresh live threat/news feeds every 15 minutes
   "triggers": { "crons": ["*/15 * * * *"] },
 
@@ -48,7 +52,8 @@
     "MARKETING_HOST": "havonashield.tech",
     "DEMO_HOSTS": "demo.havonashield.tech",
     "APP_URL": "https://app.havonashield.tech",
-    "DEMO_URL": "https://demo.havonashield.tech"
+    "DEMO_URL": "https://demo.havonashield.tech",
+    "EMAIL_FROM": "no-reply@havonashield.tech"
   },
 
   "observability": { "enabled": true },
