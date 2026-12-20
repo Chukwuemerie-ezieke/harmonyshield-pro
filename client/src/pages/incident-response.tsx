@@ -16,6 +16,8 @@ import {
 import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
+import { BreachClockBadge, BreachClockCard, fromLocalInput, toLocalInput } from "@/components/breach-clock";
+import { Checkbox } from "@/components/ui/checkbox";
 
 const severityColors: Record<string, string> = {
   critical: "bg-red-500/10 text-red-600 border-red-200",
@@ -47,6 +49,8 @@ export default function IncidentResponse() {
   const [newDescription, setNewDescription] = useState("");
   const [newAffectedSystems, setNewAffectedSystems] = useState("");
   const [newAffectedCount, setNewAffectedCount] = useState("");
+  const [newPersonalData, setNewPersonalData] = useState(false);
+  const [newAwareAt, setNewAwareAt] = useState(() => toLocalInput(new Date()));
 
   // Action form
   const [actionText, setActionText] = useState("");
@@ -107,6 +111,8 @@ export default function IncidentResponse() {
     setNewDescription("");
     setNewAffectedSystems("");
     setNewAffectedCount("");
+    setNewPersonalData(false);
+    setNewAwareAt(toLocalInput(new Date()));
   };
 
   const handleCreate = () => {
@@ -117,6 +123,8 @@ export default function IncidentResponse() {
       description: newDescription,
       affectedSystems: newAffectedSystems,
       affectedCount: parseInt(newAffectedCount) || 0,
+      personalDataBreach: newPersonalData,
+      awareAt: newPersonalData ? fromLocalInput(newAwareAt) : null,
     });
   };
 
@@ -210,6 +218,8 @@ export default function IncidentResponse() {
             </div>
           </CardContent>
         </Card>
+
+        <BreachClockCard key={`${detail.id}-${detail.personalDataBreach}`} incident={detail} />
 
         {/* Actions Timeline */}
         <Card>
@@ -313,7 +323,13 @@ export default function IncidentResponse() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <Label className="text-xs">Type</Label>
-                  <Select value={newType} onValueChange={setNewType}>
+                  <Select
+                    value={newType}
+                    onValueChange={(v) => {
+                      setNewType(v);
+                      if (v === "data_breach") setNewPersonalData(true);
+                    }}
+                  >
                     <SelectTrigger className="h-8 text-xs" data-testid="select-incident-type">
                       <SelectValue />
                     </SelectTrigger>
@@ -378,6 +394,31 @@ export default function IncidentResponse() {
                   />
                 </div>
               </div>
+              <div className="rounded-md border p-3 space-y-3">
+                <label className="flex items-start gap-2 text-xs">
+                  <Checkbox
+                    checked={newPersonalData}
+                    onCheckedChange={(v) => setNewPersonalData(v === true)}
+                    data-testid="checkbox-personal-data"
+                  />
+                  <span>
+                    <strong>Personal data may be involved</strong>: pupils', parents' or staff's details could have been lost, seen or changed.
+                    This starts the 72-hour clock for telling the NDPC.
+                  </span>
+                </label>
+                {newPersonalData && (
+                  <div>
+                    <Label className="text-xs">When did the school first become aware?</Label>
+                    <Input
+                      type="datetime-local"
+                      value={newAwareAt}
+                      onChange={(e) => setNewAwareAt(e.target.value)}
+                      className="h-8 text-xs"
+                      data-testid="input-aware-at"
+                    />
+                  </div>
+                )}
+              </div>
               <Button
                 onClick={handleCreate}
                 disabled={!newDescription || createMutation.isPending}
@@ -421,6 +462,7 @@ export default function IncidentResponse() {
                     <Badge variant="outline" className={`text-[10px] ${severityColors[inc.severity]}`}>{inc.severity}</Badge>
                     <Badge variant="outline" className={`text-[10px] ${statusColors[inc.status]}`}>{inc.status}</Badge>
                     <Badge variant="outline" className="text-[10px]">{inc.type?.replace(/_/g, " ")}</Badge>
+                    <BreachClockBadge incident={inc} />
                   </div>
                   <p className="text-xs text-muted-foreground line-clamp-2">{inc.description}</p>
                   <div className="flex items-center gap-3 mt-2 text-[10px] text-muted-foreground">

@@ -20,6 +20,8 @@ import {
   matchCode, newTwoStepSecret, otpauthUrl, newRecoveryCodes, hashRecoveryCode, readRecoveryHashes,
 } from "./two-step";
 import { sendMail, passwordResetMail } from "./mail";
+import { breachClock, NDPC_DEADLINE_HOURS } from "@shared/breach";
+import { breachNotices } from "./breach-notices";
 import { readFeed, checkIPReputation, RSS_FEEDS, type LiveNewsItem, type OTXThreat } from "./feeds";
 import type { AppEnv } from "./env";
 
@@ -454,7 +456,12 @@ authed.get("/dashboard", async (c) => {
     trainingCompletion: totalCourses ? Math.round((completedCourses / totalCourses) * 100) : 0,
     totalCourses,
     completedCourses,
-    recentIncidents: schoolIncidents.slice(0, 5),
+    recentIncidents: schoolIncidents.slice(0, 5).map(withClock),
+    // Personal data breaches whose NDPC decision is still open, soonest deadline first.
+    breachClocks: schoolIncidents
+      .map((i) => ({ id: i.id, type: i.type, clock: breachClock(i) }))
+      .filter((b) => b.clock && (b.clock.state === "running" || b.clock.state === "overdue"))
+      .sort((a, b) => a.clock!.deadline.localeCompare(b.clock!.deadline)),
     threatStats: threatStats(threatList),
   });
 });
@@ -527,13 +534,32 @@ async function loadIncident(c: C, id: number) {
   return incident;
 }
 
+/** Adds the 72-hour breach clock (null unless the incident is a personal data breach). */
+function withClock<T extends typeof incidents.$inferSelect>(i: T) {
+  return { ...i, breachClock: breachClock(i) };
+}
+
+/**
+ * A time the school records about a breach: never in the future (a few minutes' leeway for
+ * clocks) and no more than a year back. Stored as an ISO string in UTC.
+ */
+function pastTime(value: string, label: string): string {
+  const t = new Date(value);
+  if (Number.isNaN(t.getTime())) throw new HTTPException(400, { message: `${label}: invalid date` });
+  if (t.getTime() > Date.now() + 5 * 60_000) throw new HTTPException(400, { message: `${label} cannot be in the future` });
+  if (t.getTime() < Date.now() - 366 * 86_400_000) throw new HTTPException(400, { message: `${label} cannot be more than a year ago` });
+  return t.toISOString();
+}
+
 authed.get("/incidents", async (c) =>
   c.json(
-    await c.var.db
-      .select()
-      .from(incidents)
-      .where(eq(incidents.schoolId, c.var.user.schoolId))
-      .orderBy(desc(incidents.createdAt)),
+    (
+      await c.var.db
+        .select()
+        .from(incidents)
+        .where(eq(incidents.schoolId, c.var.user.schoolId))
+        .orderBy(desc(incidents.createdAt))
+    ).map(withClock),
   ),
 );
 
@@ -544,24 +570,32 @@ authed.get("/incidents/:id", async (c) => {
     .from(incidentActions)
     .where(eq(incidentActions.incidentId, incident.id))
     .orderBy(desc(incidentActions.createdAt));
-  return c.json({ ...incident, actions });
+  return c.json({ ...withClock(incident), actions });
 });
 
 authed.post("/incidents", async (c) => {
   const data = await body(c, createIncidentSchema);
+  const reportedAt = now();
+  // A reported data breach involves personal data unless the reporter says otherwise.
+  const personalDataBreach = data.personalDataBreach ?? data.type === "data_breach";
   const [incident] = await c.var.db
     .insert(incidents)
     .values({
       ...data,
+      personalDataBreach,
+      awareAt: personalDataBreach ? (data.awareAt ? pastTime(data.awareAt, "awareAt") : reportedAt) : null,
       schoolId: c.var.user.schoolId,
       reportedBy: c.var.user.name,
       status: "open",
       step: 1,
-      createdAt: now(),
+      createdAt: reportedAt,
     })
     .returning();
-  await audit(c, "incident_created", "incident", incident.id, `New ${incident.type} incident reported`);
-  return c.json(incident, 201);
+  await audit(
+    c, "incident_created", "incident", incident.id,
+    `New ${incident.type} incident reported${personalDataBreach ? " (personal data breach: 72-hour clock started)" : ""}`,
+  );
+  return c.json(withClock(incident), 201);
 });
 
 authed.put("/incidents/:id", requireRole("admin", "dpo"), async (c) => {
@@ -570,13 +604,65 @@ authed.put("/incidents/:id", requireRole("admin", "dpo"), async (c) => {
   const existing = await loadIncident(c, id);
   const resolvedAt =
     data.status && ["resolved", "closed"].includes(data.status) ? existing.resolvedAt ?? now() : existing.resolvedAt;
+
+  const set: Partial<typeof incidents.$inferInsert> = { ...data, resolvedAt };
+  for (const key of ["awareAt", "ndpcNotifiedAt", "peopleNotifiedAt"] as const) {
+    const v = data[key];
+    if (typeof v === "string") set[key] = pastTime(v, key);
+  }
+  const merged = { ...existing, ...set };
+  if (merged.personalDataBreach && !merged.awareAt) set.awareAt = existing.createdAt;
+  // Deciding not to tell the NDPC or the people affected must be explained, so the school can show why later.
+  if (merged.ndpcDecision === "not_required" && !(merged.ndpcDecisionReason ?? "").trim()) {
+    throw new HTTPException(400, { message: "Record why the NDPC does not need to be told (for example, why the breach is unlikely to put anyone at risk)." });
+  }
+  if (merged.peopleDecision === "not_required" && !(merged.peopleDecisionReason ?? "").trim()) {
+    throw new HTTPException(400, { message: "Record why the people affected do not need to be told." });
+  }
+  if (data.ndpcNotifiedAt) set.ndpcDecision = "notify";
+  if (data.peopleNotifiedAt) set.peopleDecision = "notify";
+
   const [updated] = await c.var.db
     .update(incidents)
-    .set({ ...data, resolvedAt })
+    .set(set)
     .where(and(eq(incidents.id, id), eq(incidents.schoolId, c.var.user.schoolId)))
     .returning();
-  await audit(c, "incident_updated", "incident", id, `Updated incident status to ${updated.status}`);
-  return c.json(updated);
+
+  const changes = [`status ${updated.status}`];
+  if (data.personalDataBreach !== undefined) changes.push(`personal data breach: ${data.personalDataBreach ? "yes" : "no"}`);
+  if (data.ndpcDecision) changes.push(`NDPC: ${data.ndpcDecision === "notify" ? "to be told" : "not required"}`);
+  if (data.ndpcNotifiedAt) changes.push(`NDPC told on ${set.ndpcNotifiedAt}`);
+  if (data.peopleDecision) changes.push(`people affected: ${data.peopleDecision === "notify" ? "to be told" : "not required"}`);
+  if (data.peopleNotifiedAt) changes.push(`people affected told on ${set.peopleNotifiedAt}`);
+  await audit(c, "incident_updated", "incident", id, `Updated incident: ${changes.join("; ")}`);
+  return c.json(withClock(updated));
+});
+
+/**
+ * Draft wording for the NDPC breach notification and for the letter to the people affected,
+ * filled in from the incident. The school checks, completes and sends them itself.
+ */
+authed.get("/incidents/:id/notices", requireRole("admin", "dpo"), async (c) => {
+  const incident = await loadIncident(c, idParam(c));
+  if (!incident.personalDataBreach) {
+    throw new HTTPException(400, { message: "Mark the incident as a personal data breach first." });
+  }
+  const { db, user } = c.var;
+  const [[school], dpos] = await Promise.all([
+    db.select().from(schools).where(eq(schools.id, user.schoolId)),
+    db
+      .select({ name: users.name, email: users.email })
+      .from(users)
+      .where(and(eq(users.schoolId, user.schoolId), eq(users.role, "dpo"), eq(users.isActive, true)))
+      .orderBy(asc(users.id))
+      .limit(1),
+  ]);
+  const contact = dpos[0] ?? { name: user.name, email: user.email };
+  return c.json({
+    deadlineHours: NDPC_DEADLINE_HOURS,
+    breachClock: breachClock(incident),
+    ...breachNotices({ incident, schoolName: school?.name ?? "the school", contact }),
+  });
 });
 
 authed.post("/incidents/:id/actions", requireRole("admin", "dpo"), async (c) => {
@@ -823,6 +909,9 @@ authed.get("/reports/summary", requireRole("admin", "dpo"), async (c) => {
         id: incidents.id, type: incidents.type, severity: incidents.severity, status: incidents.status,
         affectedSystems: incidents.affectedSystems, affectedCount: incidents.affectedCount,
         createdAt: incidents.createdAt, resolvedAt: incidents.resolvedAt,
+        personalDataBreach: incidents.personalDataBreach, awareAt: incidents.awareAt,
+        ndpcDecision: incidents.ndpcDecision, ndpcNotifiedAt: incidents.ndpcNotifiedAt,
+        peopleDecision: incidents.peopleDecision, peopleNotifiedAt: incidents.peopleNotifiedAt,
       })
       .from(incidents)
       .where(and(eq(incidents.schoolId, user.schoolId), sql`${incidents.createdAt} >= ${since}`))

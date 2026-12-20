@@ -547,3 +547,77 @@ test("a school can require two-step sign-in for admins and DPOs", async () => {
   }
   assert.equal((await call("GET", "/api/dashboard", { token: admin })).status, 200);
 });
+
+test("the 72-hour breach clock counts from when the school became aware", async () => {
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+  const plain = await call("POST", "/api/incidents", { token: admin, body: { type: "phishing", severity: "low", description: "Phishing email, nobody clicked" } });
+  assert.equal(plain.status, 201);
+  assert.equal(plain.json.breachClock, null, "no clock unless personal data is involved");
+
+  const breach = await call("POST", "/api/incidents", {
+    token: admin,
+    body: { type: "unauthorized_access", severity: "high", description: "Result portal account used by an outsider", affectedCount: 120, personalDataBreach: true, awareAt: hoursAgo(70) },
+  });
+  assert.equal(breach.status, 201, JSON.stringify(breach.json));
+  assert.equal(breach.json.breachClock.state, "running");
+  assert.ok(breach.json.breachClock.minutesLeft > 100 && breach.json.breachClock.minutesLeft <= 120, `about 2 hours left, got ${breach.json.breachClock.minutesLeft}`);
+
+  // A reported data breach involves personal data unless the reporter says otherwise.
+  const dataBreach = await call("POST", "/api/incidents", { token: admin, body: { type: "data_breach", severity: "high", description: "Class list posted in a parents' group", awareAt: hoursAgo(80) } });
+  assert.equal(dataBreach.json.personalDataBreach, true);
+  assert.equal(dataBreach.json.breachClock.state, "overdue");
+
+  assert.equal((await call("POST", "/api/incidents", { token: admin, body: { type: "data_breach", severity: "low", description: "Future breach", awareAt: new Date(Date.now() + 86_400_000).toISOString() } })).status, 400);
+
+  const dash = await call("GET", "/api/dashboard", { token: admin });
+  const ids = dash.json.breachClocks.map((b: any) => b.id);
+  assert.ok(ids.includes(breach.json.id) && ids.includes(dataBreach.json.id));
+  assert.ok(!ids.includes(plain.json.id));
+  assert.equal(ids.indexOf(dataBreach.json.id) < ids.indexOf(breach.json.id), true, "soonest deadline first");
+
+  // Deciding not to tell the NDPC needs a reason.
+  assert.equal((await call("PUT", `/api/incidents/${dataBreach.json.id}`, { token: admin, body: { ndpcDecision: "not_required" } })).status, 400);
+  const decided = await call("PUT", `/api/incidents/${dataBreach.json.id}`, {
+    token: admin, body: { ndpcDecision: "not_required", ndpcDecisionReason: "Only first names and classes, removed within minutes" },
+  });
+  assert.equal(decided.status, 200, JSON.stringify(decided.json));
+  assert.equal(decided.json.breachClock.state, "not_required");
+
+  const told = await call("PUT", `/api/incidents/${breach.json.id}`, { token: admin, body: { ndpcNotifiedAt: new Date().toISOString() } });
+  assert.equal(told.status, 200, JSON.stringify(told.json));
+  assert.equal(told.json.breachClock.state, "reported");
+  assert.equal(told.json.ndpcDecision, "notify");
+  const after = await call("GET", "/api/dashboard", { token: admin });
+  assert.ok(!after.json.breachClocks.some((b: any) => b.id === breach.json.id || b.id === dataBreach.json.id), "decided breaches leave the dashboard");
+
+  const audit = await call("GET", "/api/audit", { token: admin });
+  assert.ok(audit.json.some((a: any) => a.entityId === breach.json.id && /NDPC told/.test(a.details)));
+});
+
+test("breach notice drafts are filled in for the school's DPO and stay inside the school", async () => {
+  const breach = await call("POST", "/api/incidents", {
+    token: admin,
+    body: { type: "ransomware", severity: "critical", description: "Bursary laptop files locked", affectedSystems: "Bursary laptop", affectedCount: 340, personalDataBreach: true },
+  });
+  const r = await call("GET", `/api/incidents/${breach.json.id}/notices`, { token: admin });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const settings = await call("GET", "/api/settings", { token: admin });
+  assert.ok(r.json.ndpc.body.includes(settings.json.name));
+  assert.match(r.json.ndpc.body, /section 40/);
+  assert.match(r.json.ndpc.body, /about 340 people/);
+  assert.match(r.json.ndpc.body, /Bursary laptop/);
+  assert.match(r.json.people.body, /never ask you to pay fees into a new account/);
+  assert.ok(!r.json.ndpc.body.includes("Bursary laptop files locked"), "the free-text description is not copied in");
+
+  const plain = await call("POST", "/api/incidents", { token: admin, body: { type: "malware", severity: "low", description: "Adware on a lab PC" } });
+  assert.equal((await call("GET", `/api/incidents/${plain.json.id}/notices`, { token: admin })).status, 400);
+
+  const demoIncidents = await call("GET", "/api/incidents", { token: demo });
+  assert.equal((await call("GET", `/api/incidents/${demoIncidents.json[0].id}/notices`, { token: admin })).status, 404);
+
+  const email = `breachstaff${suffix}@test.ng`;
+  await call("POST", "/api/users", { token: admin, body: { name: "Breach Staff", email, role: "teacher", password: "TempPass12345" } });
+  const teacher = await loginAndChoosePassword(email, "TempPass12345", "BreachTeacherOwn1");
+  assert.equal((await call("GET", `/api/incidents/${breach.json.id}/notices`, { token: teacher })).status, 403);
+  assert.equal((await call("PUT", `/api/incidents/${breach.json.id}`, { token: teacher, body: { ndpcNotifiedAt: new Date().toISOString() } })).status, 403);
+});
