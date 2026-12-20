@@ -20,6 +20,7 @@ import ForgotPassword from "@/pages/forgot-password";
 import ResetPassword from "@/pages/reset-password";
 import ChoosePassword from "@/pages/choose-password";
 import SetUpTwoStep from "@/pages/set-up-two-step";
+import Consents from "@/pages/consents";
 
 function AppLayout() {
   const { isAuthenticated, user } = useAuth();
@@ -58,6 +59,7 @@ function AppLayout() {
           <Route path="/training" component={Training} />
           <Route path="/training/:id" component={Training} />
           <Route path="/incidents" component={IncidentResponse} />
+          <Route path="/consents" component={Consents} />
           <Route path="/reports" component={Reports} />
           <Route path="/settings" component={SettingsPage} />
           <Route component={NotFound} />

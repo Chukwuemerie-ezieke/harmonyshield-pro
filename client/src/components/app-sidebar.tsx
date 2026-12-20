@@ -11,6 +11,7 @@ import {
   Shield,
   ChevronLeft,
   Menu,
+  Camera,
 } from "lucide-react";
 import { useAuth, type Role } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ const navItems: { href: string; label: string; icon: typeof LayoutDashboard; rol
   { href: "/threats", label: "Threat Monitor", icon: AlertTriangle },
   { href: "/training", label: "Staff Training", icon: GraduationCap },
   { href: "/incidents", label: "Incidents", icon: FileWarning },
+  { href: "/consents", label: "Photo Consent", icon: Camera, roles: ["admin", "dpo", "teacher"] },
   { href: "/reports", label: "Reports & Audit", icon: FileText, roles: ["admin", "dpo"] },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

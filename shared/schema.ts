@@ -209,6 +209,42 @@ export const auditLog = sqliteTable(
 );
 export type AuditLogEntry = typeof auditLog.$inferSelect;
 
+// ─── Photo and media consent register ─────────────────
+// One row per pupil per consent form: which uses of their photo a parent or guardian
+// agreed to, how, and until when. HavonaShield never stores the photos themselves.
+export const MEDIA_USES = [
+  "internal_display", "school_website", "social_media", "parent_groups", "printed_publicity", "souvenirs", "press",
+] as const;
+export type MediaUse = (typeof MEDIA_USES)[number];
+export const CONSENT_METHODS = ["paper_form", "email", "in_person", "school_portal", "other"] as const;
+
+export const mediaConsents = sqliteTable(
+  "media_consents",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    schoolId: integer("school_id").notNull().references(() => schools.id, { onDelete: "cascade" }),
+    /** The pupil's name or admission number, as the school prefers. */
+    pupil: text("pupil").notNull(),
+    className: text("class_name"),
+    guardianName: text("guardian_name"),
+    /** JSON array of MEDIA_USES the parent or guardian agreed to. Anything not listed is not allowed. */
+    uses: text("uses").notNull(),
+    method: text("method").notNull(),
+    /** Where the signed form or message is kept, e.g. "Admissions file, cabinet 2". */
+    evidence: text("evidence"),
+    consentDate: text("consent_date").notNull(),
+    validUntil: text("valid_until").notNull(),
+    withdrawnAt: text("withdrawn_at"),
+    withdrawnNote: text("withdrawn_note"),
+    notes: text("notes"),
+    recordedBy: text("recorded_by").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [index("media_consents_school_idx").on(t.schoolId)],
+);
+export type MediaConsent = typeof mediaConsents.$inferSelect;
+
 // ─── Live feed cache (filled by the cron trigger) ─────
 export const feedCache = sqliteTable("feed_cache", {
   key: text("key").primaryKey(),
@@ -338,6 +374,28 @@ export const trainingProgressSchema = z.object({
 
 export const quizSubmissionSchema = z.object({
   answers: z.array(z.number().int().min(0).max(20).nullable()).max(100),
+});
+
+const consentFields = {
+  pupil: shortText(120).min(2),
+  className: shortText(60).optional().nullable(),
+  guardianName: shortText(120).optional().nullable(),
+  uses: z.array(z.enum(MEDIA_USES)).max(MEDIA_USES.length).transform((u) => Array.from(new Set(u))),
+  method: z.enum(CONSENT_METHODS),
+  evidence: shortText(200).optional().nullable(),
+  consentDate: z.string().date(),
+  validUntil: z.string().date(),
+  notes: shortText(1000).optional().nullable(),
+};
+
+export const createConsentSchema = z
+  .object(consentFields)
+  .refine((v) => v.validUntil >= v.consentDate, { message: "must be on or after the consent date", path: ["validUntil"] });
+
+export const updateConsentSchema = z.object(consentFields).partial();
+
+export const withdrawConsentSchema = z.object({
+  note: shortText(500).optional().nullable(),
 });
 
 export const updateSettingsSchema = z.object({
