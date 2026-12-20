@@ -178,6 +178,15 @@
       footer .wrap { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
       footer a { text-decoration: none; }
       footer a:hover { text-decoration: underline; }
+      .plan .price { font-size: 26px; font-weight: 700; margin: 8px 0 2px; color: var(--ink); }
+      .plan .period { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+      .plan ul { margin: 12px 0 0; }
+      .onboarding { margin-top: 18px; }
+      .onboarding ol { padding-left: 20px; color: var(--muted); }
+      .onboarding ol b { color: var(--ink); }
+      .onboarding .fine { font-size: 13px; color: var(--muted); margin-top: 12px; }
+      .btn-outline { border-color: var(--line); color: var(--ink); }
+      .btn-outline:hover { background: rgba(16,185,129,.08); }
     </style>
   </head>
   <body>
@@ -191,6 +200,7 @@
           <div class="nav-links">
             <a class="hide-sm" href="#features">Features</a>
             <a class="hide-sm" href="#compliance">NDPA 2023</a>
+            <a class="hide-sm" href="#pricing">Pricing</a>
             <a class="hide-sm" href="#faq">FAQ</a>
             <a href="https://app.havonashield.tech">Sign in</a>
           </div>
@@ -206,7 +216,7 @@
             </p>
             <div class="cta">
               <a class="btn btn-primary" href="https://demo.havonashield.tech">Explore the live demo →</a>
-              <a class="btn btn-ghost" href="mailto:hello@havonashield.tech?subject=HavonaShield%20for%20our%20school">Talk to us</a>
+              <a class="btn btn-ghost" href="mailto:info@harmonydigitalconsults.com.ng?subject=HavonaShield%20for%20our%20school">Talk to us</a>
             </div>
             <p class="trust">No sign-up needed for the demo · Hosted on Cloudflare's global network</p>
           </div>
@@ -305,6 +315,42 @@
         </div>
       </section>
 
+      <section id="pricing">
+        <div class="wrap">
+          <div class="section-head">
+            <h2>Pricing and onboarding</h2>
+            <p class="sub">One subscription covers your whole staff. We set up your school's workspace, run an onboarding session with your admin and Data Protection Officer, and stay on hand while you work through the checklist.</p>
+          </div>
+          <div class="grid3" id="plans" aria-live="polite">
+            <div class="card plan">
+              <h3>HavonaShield for one school</h3>
+              <p class="price">Price on request</p>
+              <ul class="checks">
+                <li>NDPA 2023 compliance checklist and score</li>
+                <li>Incident response with the 72-hour breach plan</li>
+                <li>6 staff training courses with quizzes</li>
+                <li>Staff training progress and printable PDF report</li>
+                <li>Onboarding session for your admin and DPO</li>
+              </ul>
+            </div>
+          </div>
+          <div class="card onboarding">
+            <h3>How to get started</h3>
+            <ol>
+              <li><b>Book onboarding.</b> Send us your school's details and we reply with a quote and a date.</li>
+              <li><b>Sign the paperwork.</b> You receive an invoice and our <a href="/dpa">data processing agreement</a> to sign.</li>
+              <li><b>We set up your school.</b> Your admin gets a sign-in and chooses their own password, then adds your staff.</li>
+              <li><b>Onboarding session.</b> We walk your admin and DPO through the checklist, incidents and training.</li>
+            </ol>
+            <div class="cta">
+              <a class="btn btn-primary" id="book-onboarding" href="mailto:info@harmonydigitalconsults.com.ng?subject=Book%20HavonaShield%20onboarding%20for%20our%20school&amp;body=School%20name%3A%0AState%20and%20LGA%3A%0ANumber%20of%20staff%20who%20will%20use%20HavonaShield%3A%0AContact%20person%20and%20role%3A%0APhone%20number%3A%0APreferred%20onboarding%20date%3A%0A">Book onboarding</a>
+              <a class="btn btn-outline" href="https://demo.havonashield.tech">Explore the demo first</a>
+            </div>
+            <p class="fine">Booking opens an email to info@harmonydigitalconsults.com.ng. We only use your details to reply and set up your school. See our <a href="/privacy">privacy notice</a>.</p>
+          </div>
+        </div>
+      </section>
+
       <section id="faq" class="band">
         <div class="wrap" style="max-width: 820px">
           <div class="section-head"><h2>Frequently asked questions</h2></div>
@@ -314,7 +360,7 @@
           </details>
           <details>
             <summary>Where is our data stored?</summary>
-            <p>HavonaShield runs on Cloudflare's network with an encrypted managed PostgreSQL database. Each school's data is logically isolated and only visible to that school's users.</p>
+            <p>HavonaShield runs on Cloudflare. Its database (Cloudflare D1) is stored in Western Europe and encrypted at rest, because no Nigerian location is available yet. Each school's data is kept separate and only visible to that school's users. Our <a href="/privacy">privacy notice</a> and <a href="/dpa">data processing agreement</a> explain how this transfer is protected under the NDPA.</p>
           </details>
           <details>
             <summary>Does HavonaShield make us compliant automatically?</summary>
@@ -334,7 +380,7 @@
             <p>See HavonaShield with your own eyes, or get in touch and we'll set up a workspace for your school.</p>
             <div class="cta" style="justify-content:center">
               <a class="btn btn-primary" href="https://demo.havonashield.tech">Explore the demo</a>
-              <a class="btn btn-ghost" href="mailto:hello@havonashield.tech?subject=HavonaShield%20for%20our%20school">hello@havonashield.tech</a>
+              <a class="btn btn-ghost" href="#pricing">Pricing and onboarding</a>
             </div>
           </div>
         </div>
@@ -344,8 +390,9 @@
     <footer>
       <div class="wrap">
         <span>© 2026 HavonaShield · by Harmony Digital Consults Ltd</span>
-        <span><a href="https://app.havonashield.tech">Sign in</a> · <a href="https://demo.havonashield.tech">Demo</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="mailto:hello@havonashield.tech">Contact</a></span>
+        <span><a href="https://app.havonashield.tech">Sign in</a> · <a href="https://demo.havonashield.tech">Demo</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="mailto:info@harmonydigitalconsults.com.ng">Contact</a></span>
       </div>
     </footer>
+    <script type="module" src="/src/landing-pricing.ts"></script>
   </body>
 </html>

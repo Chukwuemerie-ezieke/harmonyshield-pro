@@ -406,4 +406,15 @@ test("the daily job removes old sign-in IP addresses and year-old activity recor
   assert.ok(details.includes("Signed in (IP address removed after 90 days)"));
   assert.ok(!details.includes("old entry"), "entries older than 12 months deleted");
   assert.ok(details.includes("recent entry"));
+
+test("plans are public and fall back to price on request", async () => {
+  const r = await call("GET", "/api/plans");
+  assert.equal(r.status, 200);
+  assert.equal(r.json.currency, "NGN");
+  assert.ok(Array.isArray(r.json.plans) && r.json.plans.length > 0);
+  for (const plan of r.json.plans) {
+    assert.ok(plan.priceNaira === null || (Number.isInteger(plan.priceNaira) && plan.priceNaira > 0));
+    assert.ok(Array.isArray(plan.features));
+  }
+  assert.equal(r.json.salesEmail, "info@harmonydigitalconsults.com.ng");
 });
