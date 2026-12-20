@@ -508,6 +508,59 @@ authed.post("/training/courses/:id/submit", async (c) => {
   return c.json(result);
 });
 
+/**
+ * Training completion for everyone in the caller's school (admins and DPOs only).
+ * Returns names and roles only — no email addresses — because that is all the view needs.
+ */
+authed.get("/training/team", requireRole("admin", "dpo"), async (c) => {
+  const { db, user } = c.var;
+  const [courseList, members, rows] = await Promise.all([
+    db.select({ id: trainingCourses.id, title: trainingCourses.title }).from(trainingCourses).orderBy(asc(trainingCourses.id)),
+    db
+      .select({ id: users.id, name: users.name, role: users.role, department: users.department, isActive: users.isActive })
+      .from(users)
+      .where(eq(users.schoolId, user.schoolId))
+      .orderBy(asc(users.name)),
+    db
+      .select({
+        userId: trainingProgress.userId,
+        courseId: trainingProgress.courseId,
+        status: trainingProgress.status,
+        score: trainingProgress.score,
+        completedAt: trainingProgress.completedAt,
+      })
+      .from(trainingProgress)
+      .innerJoin(users, eq(trainingProgress.userId, users.id))
+      .where(eq(users.schoolId, user.schoolId)),
+  ]);
+
+  const total = courseList.length;
+  const staff = members.map((m) => {
+    const mine = rows.filter((r) => r.userId === m.id);
+    const completed = mine.filter((r) => r.status === "completed");
+    const lastCompletedAt = completed.map((r) => r.completedAt ?? "").sort().at(-1) || null;
+    return {
+      ...m,
+      completed: completed.length,
+      inProgress: mine.filter((r) => r.status === "in_progress").length,
+      percent: total ? Math.round((completed.length / total) * 100) : 0,
+      lastCompletedAt,
+      courses: mine.map(({ courseId, status, score, completedAt }) => ({ courseId, status, score, completedAt })),
+    };
+  });
+  const active = staff.filter((s) => s.isActive);
+  return c.json({
+    courses: courseList,
+    staff,
+    summary: {
+      activeStaff: active.length,
+      fullyTrained: active.filter((s) => total > 0 && s.completed === total).length,
+      notStarted: active.filter((s) => s.completed === 0 && s.inProgress === 0).length,
+      averagePercent: active.length ? Math.round(active.reduce((n, s) => n + s.percent, 0) / active.length) : 0,
+    },
+  });
+});
+
 // ─── News ──────────────────────────────────────────
 authed.get("/news", async (c) => {
   const live = ((await readFeed<LiveNewsItem[]>(c.var.db, "news"))?.data ?? []).slice(0, 10);
