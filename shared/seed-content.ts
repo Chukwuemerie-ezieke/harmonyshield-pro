@@ -1,78 +1,100 @@
-// Seed content: NDPR compliance template, training courses, and SAMPLE data for the demo school.
+// Seed content: NDPA 2023 compliance checklist, training courses, and SAMPLE data for the demo school.
 // Sample threats/news below are illustrative only and are shown exclusively in the demo.
 
+// The checklist follows the Nigeria Data Protection Act 2023 (NDPA) and the NDPC's General Application
+// and Implementation Directive 2025 (GAID). Section and article numbers are given so schools can check
+// the source. Which duties apply depends on whether the school is a data controller of major importance;
+// a licensed Data Protection Compliance Organisation (DPCO) can confirm a school's tier.
+// `status` values are only used for the demo school; real schools start at "not_started".
 export const complianceTemplate = [
-  { itemKey: "ndpr_reg", title: "NDPC Registration", description: "Register with the Nigeria Data Protection Commission as a data controller", status: "compliant", weight: 10, category: "registration" },
-  { itemKey: "dpo_appt", title: "Data Protection Officer Appointment", description: "Appoint a qualified DPO as required by NDPR", status: "compliant", weight: 8, category: "governance" },
-  { itemKey: "privacy_policy", title: "Privacy Policy Publication", description: "Publish a comprehensive privacy policy on school website", status: "partial", weight: 7, category: "documentation" },
-  { itemKey: "consent_forms", title: "Student Data Consent Forms", description: "Implement parental/guardian consent for student data collection", status: "compliant", weight: 9, category: "consent" },
-  { itemKey: "data_inventory", title: "Data Processing Inventory", description: "Maintain a register of all data processing activities", status: "partial", weight: 8, category: "documentation" },
-  { itemKey: "access_control", title: "Access Control Policies", description: "Implement role-based access controls for all systems handling personal data", status: "compliant", weight: 9, category: "security" },
-  { itemKey: "encryption", title: "Data Encryption at Rest", description: "Encrypt stored personal data including student records", status: "non_compliant", weight: 8, category: "security" },
-  { itemKey: "breach_procedure", title: "Data Breach Response Procedure", description: "Documented procedure for handling data breaches within 72-hour NDPC notification window", status: "partial", weight: 9, category: "incident_response" },
-  { itemKey: "staff_training", title: "Staff Data Protection Training", description: "Annual mandatory data protection training for all staff", status: "non_compliant", weight: 7, category: "training" },
-  { itemKey: "third_party", title: "Third-Party Data Agreements", description: "Data processing agreements with all third-party service providers", status: "not_started", weight: 6, category: "contracts" },
-  { itemKey: "retention_policy", title: "Data Retention Policy", description: "Define and enforce data retention and deletion schedules", status: "partial", weight: 7, category: "documentation" },
-  { itemKey: "dpia", title: "Data Protection Impact Assessment", description: "Conduct DPIA for high-risk processing activities", status: "not_started", weight: 8, category: "assessment" },
-  { itemKey: "student_rights", title: "Data Subject Rights Process", description: "Process for handling student/parent data access, correction, and deletion requests", status: "partial", weight: 8, category: "rights" },
-  { itemKey: "incident_log", title: "Security Incident Logging", description: "Maintain comprehensive logs of all security incidents", status: "compliant", weight: 6, category: "monitoring" },
-  { itemKey: "network_security", title: "Network Security Assessment", description: "Regular network vulnerability assessments and penetration testing", status: "non_compliant", weight: 9, category: "security" },
+  { itemKey: "dcpmi_assess", title: "Check if the school is of major importance", description: "Using the NDPC's GAID criteria (how many pupils, parents and staff the school holds data on), decide whether the school is a data controller of major importance and at which level. Record the answer: it decides which items below apply.", status: "compliant", weight: 8, category: "registration" },
+  { itemKey: "ndpc_reg", title: "NDPC registration (if of major importance)", description: "If the school is a data controller of major importance, register with the Nigeria Data Protection Commission and renew every year (NDPA s.44; GAID Art. 9). Record the registration number in Settings.", status: "compliant", weight: 9, category: "registration" },
+  { itemKey: "car_filing", title: "Annual compliance audit return (if required)", description: "Ultra-high and extra-high level controllers file a Compliance Audit Return through a DPCO licensed by the NDPC by 31 March each year (GAID Arts. 7 and 10). Late filing adds a penalty.", status: "partial", weight: 8, category: "registration" },
+  { itemKey: "dpo_appt", title: "Data Protection Officer", description: "Designate a Data Protection Officer, publish their contact details and send them to the NDPC (NDPA s.32; GAID Art. 11). Schools not of major importance should still name a responsible person.", status: "compliant", weight: 8, category: "governance" },
+  { itemKey: "data_inventory", title: "Record of what data the school holds", description: "Keep a register of the personal data held about pupils, parents and staff: what it is, why it is kept, where it is stored, who can see it and for how long.", status: "partial", weight: 8, category: "documentation" },
+  { itemKey: "lawful_basis", title: "Lawful basis for each purpose", description: "Record the lawful basis for each use of personal data, such as admissions, teaching, fees, health records, CCTV and photos (NDPA s.25). Consent is only one of six bases.", status: "partial", weight: 7, category: "documentation" },
+  { itemKey: "privacy_policy", title: "Privacy notice for parents, pupils and staff", description: "Publish a clear privacy notice covering purposes, lawful basis, who receives the data, how long it is kept, people's rights and how to complain to the NDPC (NDPA s.27; GAID Art. 27).", status: "partial", weight: 7, category: "documentation" },
+  { itemKey: "consent_forms", title: "Parent or guardian consent for children's data", description: "Pupils under 18 are children under the NDPA. Where consent is the basis (for example, photos on social media), get it from a parent or guardian, keep a record and make it easy to withdraw (NDPA ss.26 and 31).", status: "compliant", weight: 9, category: "consent" },
+  { itemKey: "dpia", title: "Impact assessment for pupil records", description: "The GAID makes a data protection impact assessment mandatory for educational services that process pupil records (GAID Art. 28). Complete it, and review it before adding new systems (NDPA s.28).", status: "not_started", weight: 8, category: "assessment" },
+  { itemKey: "access_control", title: "Access control", description: "Give staff access only to the records they need, use individual accounts, and remove access when people leave.", status: "compliant", weight: 9, category: "security" },
+  { itemKey: "encryption", title: "Encryption and backups", description: "Encrypt laptops, phones and storage that hold personal data, and keep tested backups (NDPA s.39).", status: "non_compliant", weight: 8, category: "security" },
+  { itemKey: "breach_procedure", title: "Breach response plan (72 hours)", description: "Have a written plan: tell the NDPC within 72 hours of becoming aware of a breach likely to put people at risk, and tell affected people straight away when the risk is high (NDPA s.40; GAID Art. 33).", status: "partial", weight: 9, category: "incident_response" },
+  { itemKey: "staff_training", title: "Staff data protection training", description: "Train all staff on data protection and security at least once a year, and keep a record of who completed it.", status: "non_compliant", weight: 7, category: "training" },
+  { itemKey: "third_party", title: "Agreements with service providers", description: "Have a written data processing agreement with every provider that handles personal data for the school, such as the school portal, payment, cloud storage and email providers (NDPA s.29).", status: "not_started", weight: 6, category: "contracts" },
+  { itemKey: "cross_border", title: "Data stored or sent outside Nigeria", description: "List services that store or send personal data abroad (many cloud services do) and make sure each transfer has a lawful basis under NDPA ss.41 to 43.", status: "not_started", weight: 6, category: "contracts" },
+  { itemKey: "retention_policy", title: "Retention and deletion schedule", description: "Decide how long each kind of record is kept, and delete or anonymise it when that time ends (storage limitation, NDPA s.24).", status: "partial", weight: 7, category: "documentation" },
+  { itemKey: "student_rights", title: "Requests from parents, pupils and staff", description: "Have a process to answer requests to see, correct, delete, restrict, move or object to the use of personal data (NDPA ss.34 to 38).", status: "partial", weight: 8, category: "rights" },
+  { itemKey: "incident_log", title: "Security incident log", description: "Record every security incident and personal data breach, what was done and when, including those not reported to the NDPC.", status: "compliant", weight: 6, category: "monitoring" },
+  { itemKey: "network_security", title: "Network and device security checks", description: "Check the school network, Wi-Fi and devices for weaknesses regularly, and keep systems updated.", status: "non_compliant", weight: 8, category: "security" },
+  { itemKey: "cookie_notice", title: "School website cookie notice", description: "If the school website uses cookies that are not strictly needed (such as analytics), show a clear notice with a way to accept or decline (GAID Arts. 7 and 19).", status: "not_started", weight: 4, category: "documentation" },
 ];
 
+// Demo-only sample threats. Every source and headline is invented and says so, so nobody can mistake
+// them for real reports by a real agency, company or newspaper.
+const SAMPLE_THREAT_SOURCE = "Sample feed (fictional)";
 export const sampleThreats = [
-  { source: "NCC-CSIRT", title: "Ransomware Campaign Targeting Nigerian Schools", description: "A new ransomware variant 'EduLock' has been detected targeting educational institutions in West Africa, encrypting student databases and demanding Bitcoin payment.", severity: "critical", type: "ransomware", publishedAt: "2025-03-28T10:00:00Z", country: "Nigeria", isEducationSector: 1, iocData: null },
-  { source: "AlienVault OTX", title: "Phishing Kit Mimicking JAMB Portal", description: "Threat actors deploying convincing phishing pages mimicking the Joint Admissions and Matriculation Board portal to harvest student credentials.", severity: "high", type: "phishing", publishedAt: "2025-03-27T14:30:00Z", country: "Nigeria", isEducationSector: 1, iocData: null },
-  { source: "NCC-CSIRT", title: "DDoS Attacks on .edu.ng Domains", description: "Distributed denial of service attacks observed against multiple Nigerian education domain websites during examination periods.", severity: "high", type: "ddos", publishedAt: "2025-03-26T09:15:00Z", country: "Nigeria", isEducationSector: 1, iocData: null },
-  { source: "Kaspersky ICS CERT", title: "Supply Chain Attack via School Software Vendor", description: "Compromised update mechanism in popular Nigerian school management software distributing malware to connected systems.", severity: "critical", type: "malware", publishedAt: "2025-03-25T16:45:00Z", country: "Nigeria", isEducationSector: 1, iocData: null },
-  { source: "AlienVault OTX", title: "Credential Stuffing Against Educational Platforms", description: "Large-scale credential stuffing attacks targeting Nigerian e-learning platforms using previously leaked database credentials.", severity: "medium", type: "unauthorized_access", publishedAt: "2025-03-24T11:20:00Z", country: "Nigeria", isEducationSector: 1, iocData: null },
-  { source: "NCC-CSIRT", title: "BEC Scam Targeting School Administrators", description: "Business email compromise campaign specifically targeting school bursars and administrators with fake vendor payment requests.", severity: "high", type: "phishing", publishedAt: "2025-03-23T08:00:00Z", country: "Nigeria", isEducationSector: 1, iocData: null },
-  { source: "The Hacker News", title: "Critical Vulnerability in Student Information System", description: "SQL injection vulnerability discovered in widely used Nigerian student information management system allowing unauthorized data access.", severity: "critical", type: "vulnerability", publishedAt: "2025-03-22T13:30:00Z", country: "Nigeria", isEducationSector: 1, iocData: null },
-  { source: "BleepingComputer", title: "WiFi Deauth Attack Tool Targeting Campus Networks", description: "New tool circulating on dark web specifically designed to disrupt campus WiFi networks during examinations.", severity: "medium", type: "ddos", publishedAt: "2025-03-21T15:00:00Z", country: null, isEducationSector: 1, iocData: null },
-  { source: "Dark Reading", title: "Insider Threat: Student Record Data Exfiltration", description: "Documented cases of insider threats at educational institutions involving unauthorized export of student personal data.", severity: "medium", type: "insider_threat", publishedAt: "2025-03-20T10:45:00Z", country: null, isEducationSector: 1, iocData: null },
-  { source: "NCC-CSIRT", title: "Cryptomining Malware on School Servers", description: "Unauthorized cryptocurrency mining software detected on multiple Nigerian school servers, degrading performance of educational services.", severity: "low", type: "malware", publishedAt: "2025-03-19T09:00:00Z", country: "Nigeria", isEducationSector: 1, iocData: null },
-  { source: "AlienVault OTX", title: "Man-in-the-Middle Attack on School Payment Systems", description: "SSL stripping attacks detected targeting online school fee payment portals across multiple Nigerian states.", severity: "high", type: "unauthorized_access", publishedAt: "2025-03-18T14:00:00Z", country: "Nigeria", isEducationSector: 1, iocData: null },
-  { source: "Krebs on Security", title: "Data Leak from Nigerian Education Ministry Database", description: "Personal data of thousands of students exposed through misconfigured cloud storage used by state education ministry.", severity: "critical", type: "data_breach", publishedAt: "2025-03-17T11:30:00Z", country: "Nigeria", isEducationSector: 1, iocData: null },
-];
+  { title: "Sample: ransomware aimed at school records systems", description: "Fictional example. A ransomware strain encrypts school management databases and demands payment to unlock them.", severity: "critical", type: "ransomware", publishedAt: "2025-03-28T10:00:00Z" },
+  { title: "Sample: fake exam-portal pages collecting pupils' logins", description: "Fictional example. Look-alike exam registration pages trick pupils and parents into entering their usernames and passwords.", severity: "high", type: "phishing", publishedAt: "2025-03-27T14:30:00Z" },
+  { title: "Sample: school websites knocked offline during exams", description: "Fictional example. Floods of traffic make school websites and result portals unreachable in exam weeks.", severity: "high", type: "ddos", publishedAt: "2025-03-26T09:15:00Z" },
+  { title: "Sample: tampered software update for a school management app", description: "Fictional example. A hijacked update channel installs malware on computers that run the school's management software.", severity: "critical", type: "malware", publishedAt: "2025-03-25T16:45:00Z" },
+  { title: "Sample: reused passwords used to break into e-learning accounts", description: "Fictional example. Attackers try passwords leaked from other sites against school e-learning accounts.", severity: "medium", type: "unauthorized_access", publishedAt: "2025-03-24T11:20:00Z" },
+  { title: "Sample: fake supplier invoices sent to bursars", description: "Fictional example. Emails posing as a regular supplier ask the bursar to pay into a new bank account.", severity: "high", type: "phishing", publishedAt: "2025-03-23T08:00:00Z" },
+  { title: "Sample: database flaw in a student information system", description: "Fictional example. A coding flaw lets an outsider read student records without signing in.", severity: "critical", type: "vulnerability", publishedAt: "2025-03-22T13:30:00Z" },
+  { title: "Sample: Wi-Fi jamming tool shared online", description: "Fictional example. A free tool can disconnect devices from campus Wi-Fi during computer-based tests.", severity: "medium", type: "ddos", publishedAt: "2025-03-21T15:00:00Z" },
+  { title: "Sample: staff member copies student records to a flash drive", description: "Fictional example. Records are taken home on an unencrypted drive and later lost.", severity: "medium", type: "insider_threat", publishedAt: "2025-03-20T10:45:00Z" },
+  { title: "Sample: crypto-mining software on a school server", description: "Fictional example. Hidden mining software slows a school's server and raises its electricity use.", severity: "low", type: "malware", publishedAt: "2025-03-19T09:00:00Z" },
+  { title: "Sample: fee-payment page intercepted on public Wi-Fi", description: "Fictional example. Parents paying school fees over unsecured Wi-Fi have their card details intercepted.", severity: "high", type: "unauthorized_access", publishedAt: "2025-03-18T14:00:00Z" },
+  { title: "Sample: open cloud folder exposes pupils' records", description: "Fictional example. A shared cloud folder set to 'anyone with the link' exposes report cards and addresses.", severity: "critical", type: "data_breach", publishedAt: "2025-03-17T11:30:00Z" },
+].map((t) => ({ ...t, source: SAMPLE_THREAT_SOURCE, country: "Nigeria", isEducationSector: 1, iocData: null }));
 
 export const courses = [
   {
-    title: "NDPR Fundamentals for Educators",
-    description: "Learn the core principles of Nigeria Data Protection Regulation and how they apply to educational institutions.",
+    title: "NDPA 2023 Fundamentals for Educators",
+    description: "What the Nigeria Data Protection Act 2023 means for teachers and school staff, and how to handle pupils' and parents' data.",
     durationMin: 45,
     icon: "Shield",
-    contentMd: `# NDPR Fundamentals for Educators
+    contentMd: `# NDPA 2023 Fundamentals for Educators
 
-## What is the NDPR?
-The Nigeria Data Protection Regulation (NDPR) was issued in 2019 by NITDA to protect the rights of natural persons to data privacy. In 2023, the Nigeria Data Protection Act (NDPA) was signed into law, establishing the Nigeria Data Protection Commission (NDPC).
+## The law that applies today
+The **Nigeria Data Protection Act 2023 (NDPA)** was signed on 12 June 2023. It created the **Nigeria Data Protection Commission (NDPC)**, which enforces it. In March 2025 the NDPC issued the **General Application and Implementation Directive (GAID)**, which explains how the Act works in practice. The older NDPR of 2019 has been replaced.
 
-## Key Principles
-1. **Lawfulness, Fairness, and Transparency** - Data must be processed lawfully and fairly
-2. **Purpose Limitation** - Data collected for specified, explicit purposes only
-3. **Data Minimization** - Only collect data that is necessary
-4. **Accuracy** - Keep personal data accurate and up to date
-5. **Storage Limitation** - Don't keep data longer than necessary
-6. **Integrity and Confidentiality** - Ensure appropriate security
+## What counts as personal data in a school
+- Pupils' names, photos, report cards, admission and exam records
+- Parents' and guardians' contact details and fee payments
+- Staff records, salaries and appraisals
+- Health information, special needs and disciplinary records. These are **sensitive** and need extra care.
 
-## Schools and NDPR
-Educational institutions process significant amounts of sensitive data including:
-- Student personal information and records
-- Parent/guardian contact details
-- Staff employment records
-- Health records and special needs data
-- Financial records (school fees, salaries)
+Under the NDPA, a **child is anyone under 18**. Where a school relies on consent to use a pupil's data, it needs consent from a **parent or legal guardian** (s.31).
 
-## Compliance Requirements
-- Register with NDPC as a data controller
-- Appoint a Data Protection Officer (DPO)
-- Conduct Data Protection Impact Assessments
-- Maintain records of processing activities
-- Report data breaches within 72 hours`,
+## The principles (s.24)
+1. **Lawful, fair and transparent**: tell people what you do with their data.
+2. **Purpose limitation**: use data only for the reason it was collected.
+3. **Data minimisation**: collect only what you need.
+4. **Accuracy**: keep records correct and up to date.
+5. **Storage limitation**: delete records you no longer need.
+6. **Integrity and confidentiality**: keep data secure.
+7. **Accountability**: be able to show how you comply.
+
+## Everyday rules for staff
+- Don't share pupil lists, results or photos in public WhatsApp groups or social media without the school's approval.
+- Lock your screen and never share your password.
+- Don't take pupils' records home on personal devices or flash drives unless the school allows it and the device is encrypted.
+- Pass any request from a parent to see or delete their child's data to the Data Protection Officer.
+
+## What the school must do
+- Decide whether it is a **data controller of major importance**. If so, register with the NDPC, appoint a **Data Protection Officer** and, at the higher levels, file an annual **compliance audit return** by **31 March**.
+- Carry out a **data protection impact assessment**: the GAID makes one mandatory for educational services handling pupil records.
+- Report a personal data breach that puts people at risk to the NDPC **within 72 hours**, and tell affected people straight away when the risk is high (s.40).
+
+## Fines
+For a data controller of major importance, the NDPC can fine the higher of **₦10 million or 2%** of annual gross revenue; for others, the higher of **₦2 million or 2%**.`,
     quizJson: JSON.stringify([
-      { question: "What year was the NDPR first issued?", options: ["2017", "2018", "2019", "2020"], correct: 2 },
-      { question: "How quickly must data breaches be reported to NDPC?", options: ["24 hours", "48 hours", "72 hours", "7 days"], correct: 2 },
-      { question: "Which principle requires collecting only necessary data?", options: ["Purpose Limitation", "Data Minimization", "Accuracy", "Storage Limitation"], correct: 1 },
-      { question: "Who established the NDPC?", options: ["NDPR 2019", "NITDA Act", "Nigeria Data Protection Act 2023", "Cybercrimes Act"], correct: 2 },
-      { question: "Schools must appoint which role for NDPR compliance?", options: ["Chief Security Officer", "Data Protection Officer", "Privacy Manager", "Compliance Director"], correct: 1 },
+      { question: "Which law governs data protection in Nigeria today?", options: ["NDPR 2019", "Nigeria Data Protection Act 2023", "Cybercrimes Act 2015", "NITDA Act 2007"], correct: 1 },
+      { question: "Under the NDPA, a child is anyone under what age?", options: ["13", "16", "18", "21"], correct: 2 },
+      { question: "Who must give consent where a school relies on consent to use a pupil's data?", options: ["The pupil's class teacher", "A parent or legal guardian", "The school proprietor", "The NDPC"], correct: 1 },
+      { question: "How soon must a risky personal data breach be reported to the NDPC?", options: ["24 hours", "48 hours", "72 hours", "7 days"], correct: 2 },
+      { question: "Which principle means collecting only the data you need?", options: ["Purpose limitation", "Data minimisation", "Accuracy", "Storage limitation"], correct: 1 },
+      { question: "A parent asks you for a copy of their child's records. What should you do?", options: ["Ignore it", "Post it in the class WhatsApp group", "Pass the request to the Data Protection Officer", "Email the whole class list"], correct: 2 },
     ]),
     passMark: 70,
   },
@@ -178,11 +200,12 @@ Every staff member plays a role in incident response:
 - **Follow instructions** from the incident response team
 - **Document** what you observed and when
 
-## NDPR Breach Notification
-Under the NDPR/NDPA, data breaches must be reported to:
-- The NDPC within 72 hours
-- Affected data subjects without undue delay
-- The school's management immediately`,
+## Reporting a personal data breach (NDPA s.40)
+When a breach involves personal data:
+- Tell the school's management and Data Protection Officer **immediately**
+- The school tells the **NDPC within 72 hours** of becoming aware, if the breach is likely to put people at risk
+- The school tells **affected pupils, parents or staff straight away** when the risk to them is high
+- Keep a record of every breach, including ones not reported to the NDPC`,
     quizJson: JSON.stringify([
       { question: "What is the first step in incident response?", options: ["Contain", "Investigate", "Identify", "Remediate"], correct: 2 },
       { question: "Within how many hours must breaches be reported to NDPC?", options: ["24 hours", "48 hours", "72 hours", "1 week"], correct: 2 },
@@ -273,10 +296,12 @@ Under the NDPR/NDPA, data breaches must be reported to:
   },
 ];
 
+// Demo-only sample news. Invented headlines from an invented source, with no links.
+const SAMPLE_NEWS_SOURCE = "Sample news (fictional)";
 export const sampleNews = [
-  { title: "NDPC Releases New Compliance Guidelines for Educational Institutions", source: "NDPC Official", url: "https://ndpc.gov.ng", summary: "The Nigeria Data Protection Commission has released updated compliance guidelines specifically tailored for primary and secondary schools, with a 6-month implementation deadline.", publishedAt: "2025-03-27T08:00:00Z", keywords: "NDPC,compliance,education,schools" },
-  { title: "Lagos State Schools Complete Cybersecurity Audit", source: "ThisDay", url: "https://thisday.ng", summary: "The Lagos State Ministry of Education announced that 85% of state-owned secondary schools have completed their first comprehensive cybersecurity audit as mandated by the state government.", publishedAt: "2025-03-25T10:30:00Z", keywords: "Lagos,audit,cybersecurity,schools" },
-  { title: "NCC-CSIRT Warns of Increased Cyber Threats to Nigerian Schools", source: "NCC", url: "https://ncc.gov.ng", summary: "The Nigerian Communications Commission's Computer Security Incident Response Team has issued an advisory warning educational institutions of a spike in targeted cyberattacks.", publishedAt: "2025-03-23T14:00:00Z", keywords: "NCC,CSIRT,threats,warning" },
-  { title: "Workshop: Data Protection for School Administrators", source: "NITDA", url: "https://nitda.gov.ng", summary: "NITDA is organizing a free nationwide workshop series on data protection practices for school administrators, starting April 2025 across all six geopolitical zones.", publishedAt: "2025-03-20T09:00:00Z", keywords: "NITDA,workshop,training,administrators" },
-  { title: "Ransomware Attack Disrupts Examinations at Federal University", source: "Punch Newspapers", url: "https://punchng.com", summary: "A major ransomware attack has disrupted examination schedules at a federal university, affecting over 15,000 students and raising concerns about cybersecurity preparedness in Nigerian education.", publishedAt: "2025-03-18T11:00:00Z", keywords: "ransomware,university,examination,disruption" },
-];
+  { title: "Sample: schools prepare for data protection audits", summary: "Fictional example. Head teachers review their checklists before the annual compliance audit season.", publishedAt: "2025-03-27T08:00:00Z", keywords: "compliance,audit,schools" },
+  { title: "Sample: secondary school completes a cybersecurity review", summary: "Fictional example. A school finds weak Wi-Fi passwords and unencrypted laptops and fixes both within a month.", publishedAt: "2025-03-25T10:30:00Z", keywords: "audit,cybersecurity,schools" },
+  { title: "Sample: rise in phishing emails aimed at teachers", summary: "Fictional example. Teachers receive fake salary and promotion emails that ask them to sign in.", publishedAt: "2025-03-23T14:00:00Z", keywords: "phishing,teachers" },
+  { title: "Sample: free data protection workshop for school leaders", summary: "Fictional example. A one-day workshop shows school leaders how to handle parents' data requests.", publishedAt: "2025-03-20T09:00:00Z", keywords: "training,schools" },
+  { title: "Sample: ransomware disrupts a college's exam timetable", summary: "Fictional example. A college restores its systems from backups after ransomware locks its files.", publishedAt: "2025-03-18T11:00:00Z", keywords: "ransomware,exams" },
+].map((n) => ({ ...n, source: SAMPLE_NEWS_SOURCE, url: null as string | null }));

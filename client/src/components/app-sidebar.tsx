@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 
 const navItems: { href: string; label: string; icon: typeof LayoutDashboard; roles?: Role[] }[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/compliance", label: "NDPR Compliance", icon: ShieldCheck },
+  { href: "/compliance", label: "NDPA Compliance", icon: ShieldCheck },
   { href: "/threats", label: "Threat Monitor", icon: AlertTriangle },
   { href: "/training", label: "Staff Training", icon: GraduationCap },
   { href: "/incidents", label: "Incidents", icon: FileWarning },

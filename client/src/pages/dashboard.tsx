@@ -84,7 +84,7 @@ export default function Dashboard() {
           <CardContent className="p-5">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs font-medium text-muted-foreground">NDPR Compliance</p>
+                <p className="text-xs font-medium text-muted-foreground">NDPA Compliance</p>
                 <p className="text-2xl font-semibold mt-1" data-testid="text-compliance-score">{stats?.complianceScore || 0}%</p>
               </div>
               <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -198,7 +198,7 @@ export default function Dashboard() {
               </ResponsiveContainer>
               <div className="absolute text-center">
                 <p className="text-2xl font-bold">{stats?.complianceScore || 0}%</p>
-                <p className="text-xs text-muted-foreground">NDPR Score</p>
+                <p className="text-xs text-muted-foreground">NDPA Score</p>
               </div>
             </div>
           </CardContent>

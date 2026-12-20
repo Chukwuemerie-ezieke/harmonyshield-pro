@@ -61,7 +61,7 @@ export default function Login() {
           <Card className="border-primary/30 bg-primary/10 backdrop-blur-sm mb-4">
             <CardContent className="p-5 text-center space-y-3">
               <p className="text-sm text-gray-200">
-                Explore a sample school with live threat feeds, NDPR checklist, incidents and training.
+                Explore a sample school with live threat feeds, NDPA 2023 checklist, incidents and training.
               </p>
               <Button onClick={handleDemo} disabled={isLoading} className="w-full" data-testid="button-demo">
                 {isLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <PlayCircle className="w-4 h-4 mr-2" />}

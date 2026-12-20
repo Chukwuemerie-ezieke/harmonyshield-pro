@@ -77,9 +77,17 @@ export default function Compliance() {
   return (
     <div className="space-y-6 max-w-5xl">
       <div>
-        <h1 className="text-xl font-semibold" data-testid="text-compliance-title">NDPR Compliance</h1>
-        <p className="text-sm text-muted-foreground mt-0.5">Manage your school's data protection compliance status</p>
+        <h1 className="text-xl font-semibold" data-testid="text-compliance-title">NDPA Compliance</h1>
+        <p className="text-sm text-muted-foreground mt-0.5">
+          Your school's checklist for the Nigeria Data Protection Act 2023 and the NDPC's 2025 implementation directive (GAID)
+        </p>
       </div>
+
+      <p className="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground" data-testid="text-compliance-note">
+        Start with the first item: whether your school is a data controller of major importance decides if NDPC registration and the
+        annual audit return apply. A Data Protection Compliance Organisation (DPCO) licensed by the NDPC can confirm your school's level.
+        This checklist helps you organise the work; it is not legal advice.
+      </p>
 
       {/* Score Card */}
       <Card>
