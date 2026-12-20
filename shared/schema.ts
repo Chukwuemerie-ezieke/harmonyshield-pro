@@ -1,5 +1,6 @@
 import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
+import { BREACH_DECISIONS } from "./breach";
 
 // Cloudflare D1 (SQLite). Timestamps are stored as ISO-8601 strings (text) to keep the
 // API payloads identical to what the client already expects; booleans are 0/1 integers.
@@ -119,6 +120,15 @@ export const incidents = sqliteTable(
     affectedCount: integer("affected_count").default(0),
     createdAt: text("created_at").notNull(),
     resolvedAt: text("resolved_at"),
+    // 72-hour breach clock (NDPA s.40), see shared/breach.ts
+    personalDataBreach: integer("personal_data_breach", { mode: "boolean" }).notNull().default(false),
+    awareAt: text("aware_at"),
+    ndpcDecision: text("ndpc_decision"),
+    ndpcDecisionReason: text("ndpc_decision_reason"),
+    ndpcNotifiedAt: text("ndpc_notified_at"),
+    peopleDecision: text("people_decision"),
+    peopleDecisionReason: text("people_decision_reason"),
+    peopleNotifiedAt: text("people_notified_at"),
   },
   (t) => [index("incidents_school_idx").on(t.schoolId)],
 );
@@ -279,12 +289,18 @@ export const updateComplianceSchema = z.object({
   dueDate: z.string().date().optional().nullable(),
 });
 
+const isoTime = z.string().datetime({ offset: true });
+
 export const createIncidentSchema = z.object({
   type: z.enum(INCIDENT_TYPES),
   severity: z.enum(SEVERITIES),
   description: shortText(5000).min(5),
   affectedSystems: shortText(500).optional().nullable(),
   affectedCount: z.coerce.number().int().min(0).max(10_000_000).optional(),
+  /** Pupils', parents' or staff's personal data may have been lost, seen or changed. Starts the 72-hour clock. */
+  personalDataBreach: z.boolean().optional(),
+  /** When the school first became aware. Defaults to the time of the report. */
+  awareAt: isoTime.optional().nullable(),
 });
 
 export const updateIncidentSchema = z.object({
@@ -294,6 +310,14 @@ export const updateIncidentSchema = z.object({
   description: shortText(5000).min(5).optional(),
   affectedSystems: shortText(500).optional().nullable(),
   affectedCount: z.coerce.number().int().min(0).max(10_000_000).optional(),
+  personalDataBreach: z.boolean().optional(),
+  awareAt: isoTime.optional().nullable(),
+  ndpcDecision: z.enum(BREACH_DECISIONS).optional().nullable(),
+  ndpcDecisionReason: shortText(2000).optional().nullable(),
+  ndpcNotifiedAt: isoTime.optional().nullable(),
+  peopleDecision: z.enum(BREACH_DECISIONS).optional().nullable(),
+  peopleDecisionReason: shortText(2000).optional().nullable(),
+  peopleNotifiedAt: isoTime.optional().nullable(),
 });
 
 export const createIncidentActionSchema = z.object({

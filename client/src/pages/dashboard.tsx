@@ -13,6 +13,7 @@ import {
   PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid,
 } from "recharts";
 import { format } from "date-fns";
+import { describeMinutes } from "@shared/breach";
 
 const severityColors: Record<string, string> = {
   critical: "bg-red-500/10 text-red-600 border-red-200",
@@ -77,6 +78,26 @@ export default function Dashboard() {
           Security overview for your institution
         </p>
       </div>
+
+      {/* Personal data breaches still waiting for an NDPC decision */}
+      {stats?.breachClocks?.length > 0 && (
+        <div className="space-y-2" data-testid="banner-breach-clocks">
+          {stats.breachClocks.map((b: { id: number; type: string; clock: { state: string; minutesLeft: number } }) => (
+            <Link key={b.id} href="/incidents">
+              <div className="flex items-center gap-3 rounded-md border border-red-300/60 bg-red-50 dark:bg-red-500/10 px-3 py-2 text-sm text-red-800 dark:text-red-200 cursor-pointer">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                <span>
+                  <strong>Incident #{b.id}</strong> ({b.type.replace(/_/g, " ")}) may be a personal data breach.{" "}
+                  {b.clock.state === "overdue"
+                    ? `The 72 hours to tell the NDPC ended ${describeMinutes(b.clock.minutesLeft)} ago.`
+                    : `${describeMinutes(b.clock.minutesLeft)} left to tell the NDPC or record why it is not needed.`}
+                </span>
+                <ArrowRight className="w-4 h-4 ml-auto flex-shrink-0" />
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
