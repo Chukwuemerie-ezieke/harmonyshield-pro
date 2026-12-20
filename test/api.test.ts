@@ -406,6 +406,7 @@ test("the daily job removes old sign-in IP addresses and year-old activity recor
   assert.ok(details.includes("Signed in (IP address removed after 90 days)"));
   assert.ok(!details.includes("old entry"), "entries older than 12 months deleted");
   assert.ok(details.includes("recent entry"));
+});
 
 test("plans are public and fall back to price on request", async () => {
   const r = await call("GET", "/api/plans");
