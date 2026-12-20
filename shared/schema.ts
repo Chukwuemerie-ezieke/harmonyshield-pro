@@ -36,6 +36,9 @@ export const users = sqliteTable(
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     // Bumped on password change / deactivation to invalidate existing tokens.
     tokenVersion: integer("token_version").notNull().default(0),
+    // Set when someone else chose the password (first admin, staff added by an admin).
+    // The user must pick their own before they can use the app.
+    mustChangePassword: integer("must_change_password", { mode: "boolean" }).notNull().default(false),
     lastLoginAt: text("last_login_at"),
     createdAt: text("created_at").notNull(),
   },
@@ -43,6 +46,21 @@ export const users = sqliteTable(
 );
 export type User = typeof users.$inferSelect;
 export type PublicUser = Omit<User, "password" | "tokenVersion">;
+
+// ─── Password reset tokens ────────────────────────────
+// Only a SHA-256 hash of the token is stored; tokens are single-use and short-lived.
+export const passwordResetTokens = sqliteTable(
+  "password_reset_tokens",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    usedAt: text("used_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("password_reset_token_hash_idx").on(t.tokenHash), index("password_reset_user_idx").on(t.userId)],
+);
 
 // ─── Compliance Items ─────────────────────────────────
 export const complianceItems = sqliteTable(
@@ -205,6 +223,15 @@ export const passwordSchema = z
 
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(200),
+  newPassword: passwordSchema,
+});
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().min(20).max(200),
   newPassword: passwordSchema,
 });
 

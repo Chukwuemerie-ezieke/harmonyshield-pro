@@ -86,6 +86,18 @@ Dashboard → `havonashield.tech` → **Email → Email Routing** → enable, th
 
 ---
 
+### 1.9 Password-reset emails (Cloudflare Email Service)
+
+"Forgot password?" emails go out through the `EMAIL` (`send_email`) binding in `wrangler.jsonc`, from the address in `EMAIL_FROM`.
+
+```bash
+npx wrangler email sending enable havonashield.tech   # use the domain in EMAIL_FROM
+```
+
+Until the sender domain is onboarded, reset requests still answer normally but no email is sent (the Worker logs `[mail] … not sent`). Mail stays inside Cloudflare; no other email provider receives staff addresses. Reset links last 30 minutes, work once, and sign the user out everywhere.
+
+New admins (from `school:create`) and staff added by an admin sign in with a temporary password and must choose their own before they can use the app.
+
 ## 2. Continuous deployment (GitHub Actions)
 
 - **CI** (`.github/workflows/ci.yml`) runs on every PR and every push to `main`. It typechecks, builds, starts the Worker against a throwaway local D1 database, and runs the API security test suite.

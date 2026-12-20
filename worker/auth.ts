@@ -50,6 +50,7 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
       schoolId: users.schoolId,
       isActive: users.isActive,
       tokenVersion: users.tokenVersion,
+      mustChangePassword: users.mustChangePassword,
       isDemo: schools.isDemo,
     })
     .from(users)
@@ -68,7 +69,18 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
     role: row.role,
     schoolId: row.schoolId,
     isDemo: row.isDemo,
+    mustChangePassword: row.mustChangePassword,
   });
+  await next();
+});
+
+/** Paths a user can still reach before they replace a password someone else chose for them. */
+const PASSWORD_CHANGE_ALLOWED = new Set(["/api/auth/me", "/api/auth/change-password"]);
+
+export const requirePasswordChosen = createMiddleware<AppEnv>(async (c, next) => {
+  if (c.var.user.mustChangePassword && !PASSWORD_CHANGE_ALLOWED.has(c.req.path)) {
+    throw new HTTPException(403, { message: "Please choose a new password before continuing." });
+  }
   await next();
 });
 

@@ -5,10 +5,19 @@
  */
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:8787";
 const ADMIN_EMAIL = process.env.TEST_ADMIN_EMAIL!;
-const ADMIN_PASSWORD = process.env.TEST_ADMIN_PASSWORD!;
+let ADMIN_PASSWORD = process.env.TEST_ADMIN_PASSWORD!;
+/** Runs SQL against the local D1 database that `wrangler dev` is serving. */
+function d1<T = Record<string, unknown>>(sql: string): T[] {
+  const out = execFileSync("npx", ["wrangler", "d1", "execute", "havonashield-db", "--local", "--command", sql, "--json"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  return (JSON.parse(out) as Array<{ results: T[] }>)[0]?.results ?? [];
+}
 
 async function call(method: string, path: string, opts: { token?: string; body?: unknown } = {}) {
   const res = await fetch(BASE + path, {
@@ -35,16 +44,43 @@ async function login(email: string, password: string): Promise<string> {
   return r.json.token;
 }
 
+/** Signs in a user whose password someone else chose, and replaces it as the app requires. */
+async function loginAndChoosePassword(email: string, tempPassword: string, newPassword: string): Promise<string> {
+  const r = await call("POST", "/api/auth/login", { body: { email, password: tempPassword } });
+  assert.equal(r.status, 200, `login ${email}: ${JSON.stringify(r.json)}`);
+  assert.equal(r.json.user.mustChangePassword, true, "a password set by someone else must be replaced");
+  const changed = await call("POST", "/api/auth/change-password", { token: r.json.token, body: { currentPassword: tempPassword, newPassword } });
+  assert.equal(changed.status, 200, JSON.stringify(changed.json));
+  return changed.json.token;
+}
+
+async function hashResetToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Buffer.from(digest).toString("base64url");
+}
+
 let admin: string;
 let demo: string;
 const suffix = Date.now();
 const teacherEmail = `teacher${suffix}@test.ng`;
-const teacherPassword = "TeacherPass123!";
+const teacherTempPassword = "TeacherTemp123!";
+const teacherPassword = "TeacherOwnPass456!";
 let teacherId: number;
 
 before(async () => {
   assert.ok(ADMIN_EMAIL && ADMIN_PASSWORD, "TEST_ADMIN_EMAIL and TEST_ADMIN_PASSWORD must be set");
-  admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
+  // A freshly created school's admin has a temporary password and must choose their own first.
+  const first = await call("POST", "/api/auth/login", { body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD } });
+  assert.equal(first.status, 200, JSON.stringify(first.json));
+  if (first.json.user.mustChangePassword) {
+    assert.equal((await call("GET", "/api/dashboard", { token: first.json.token })).status, 403, "blocked until a password is chosen");
+    assert.equal((await call("GET", "/api/auth/me", { token: first.json.token })).status, 200);
+    const own = `${ADMIN_PASSWORD}-Own-${suffix}`;
+    admin = await loginAndChoosePassword(ADMIN_EMAIL, ADMIN_PASSWORD, own);
+    ADMIN_PASSWORD = own;
+  } else {
+    admin = first.json.token;
+  }
   const d = await call("POST", "/api/auth/demo");
   assert.equal(d.status, 200, "demo login should work on a demo host");
   demo = d.json.token;
@@ -82,14 +118,22 @@ test("password hashes and token versions are never returned", async () => {
 test("admin can add a teacher; teacher is limited by role", async () => {
   const created = await call("POST", "/api/users", {
     token: admin,
-    body: { name: "Test Teacher", email: teacherEmail, role: "teacher", password: teacherPassword, schoolId: 1 },
+    body: { name: "Test Teacher", email: teacherEmail, role: "teacher", password: teacherTempPassword, schoolId: 1 },
   });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   teacherId = created.json.id;
   const me = await call("GET", "/api/auth/me", { token: admin });
   assert.equal(created.json.schoolId, me.json.schoolId, "schoolId in body must be ignored");
 
-  const teacher = await login(teacherEmail, teacherPassword);
+  assert.equal(created.json.mustChangePassword, true);
+  const temp = await call("POST", "/api/auth/login", { body: { email: teacherEmail, password: teacherTempPassword } });
+  assert.equal((await call("GET", "/api/compliance", { token: temp.json.token })).status, 403, "blocked until a password is chosen");
+  const sameAgain = await call("POST", "/api/auth/change-password", {
+    token: temp.json.token, body: { currentPassword: teacherTempPassword, newPassword: teacherTempPassword },
+  });
+  assert.equal(sameAgain.status, 400, "must pick a different password");
+
+  const teacher = await loginAndChoosePassword(teacherEmail, teacherTempPassword, teacherPassword);
   const items = await call("GET", "/api/compliance", { token: teacher });
   assert.equal(items.status, 200);
   const put = await call("PUT", `/api/compliance/${items.json.items[0].id}`, { token: teacher, body: { status: "compliant" } });
@@ -195,4 +239,59 @@ test("changing password invalidates old tokens", async () => {
   assert.equal((await call("GET", "/api/dashboard", { token: oldToken })).status, 401);
   assert.equal((await call("GET", "/api/dashboard", { token: ok.json.token })).status, 200);
   await login(email, "SecondPassword2");
+});
+
+test("forgot password answers the same way whether or not the account exists", async () => {
+  const known = await call("POST", "/api/auth/forgot-password", { body: { email: ADMIN_EMAIL } });
+  const unknown = await call("POST", "/api/auth/forgot-password", { body: { email: `nobody${suffix}@x.ng` } });
+  assert.equal(known.status, 200);
+  assert.equal(unknown.status, 200);
+  assert.deepEqual(known.json, unknown.json);
+  assert.equal((await call("POST", "/api/auth/forgot-password", { body: { email: "not-an-email" } })).status, 400);
+  // The demo accounts cannot be reset
+  const demoReset = await call("POST", "/api/auth/forgot-password", { body: { email: "admin@demo.havonashield.tech" } });
+  assert.deepEqual(demoReset.json, unknown.json);
+});
+
+test("a reset link sets a new password once, ends old sessions and then stops working", async () => {
+  const email = `reset${suffix}@test.ng`;
+  const created = await call("POST", "/api/users", { token: admin, body: { name: "Reset User", email, role: "staff", password: "TempPassword1" } });
+  assert.equal(created.status, 201);
+  const oldSession = (await call("POST", "/api/auth/login", { body: { email, password: "TempPassword1" } })).json.token;
+
+  assert.equal((await call("POST", "/api/auth/forgot-password", { body: { email } })).status, 200);
+
+  const userId = Number(created.json.id);
+  const stored = d1<{ token_hash: string }>(`select token_hash from password_reset_tokens where user_id = ${userId}`);
+  assert.equal(stored.length, 1, "one live reset link per user");
+  assert.ok(stored[0].token_hash.length >= 40, "only a hash of the token is stored");
+
+  // We can't read the email in CI, so plant links whose tokens we know.
+  const token = `test-token-${suffix}-abcdefghijklmnop`;
+  const expired = `expired-token-${suffix}-abcdefghijklmnop`;
+  const createdAt = new Date().toISOString();
+  d1(
+    `delete from password_reset_tokens where user_id = ${userId}; ` +
+      `insert into password_reset_tokens (user_id, token_hash, expires_at, created_at) values ` +
+      `(${userId}, '${await hashResetToken(token)}', '${new Date(Date.now() + 600_000).toISOString()}', '${createdAt}'), ` +
+      `(${userId}, '${await hashResetToken(expired)}', '${new Date(Date.now() - 1000).toISOString()}', '${createdAt}')`,
+  );
+
+  assert.equal((await call("POST", "/api/auth/reset-password", { body: { token: expired, newPassword: "BrandNewPass1" } })).status, 400);
+  assert.equal((await call("POST", "/api/auth/reset-password", { body: { token: `wrong-${token}`, newPassword: "BrandNewPass1" } })).status, 400);
+  assert.equal((await call("POST", "/api/auth/reset-password", { body: { token, newPassword: "short" } })).status, 400);
+
+  const ok = await call("POST", "/api/auth/reset-password", { body: { token, newPassword: "BrandNewPass1" } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.equal((await call("POST", "/api/auth/reset-password", { body: { token, newPassword: "AnotherPass2" } })).status, 400, "single use");
+
+  assert.equal((await call("GET", "/api/auth/me", { token: oldSession })).status, 401, "old sessions end");
+  assert.equal((await call("POST", "/api/auth/login", { body: { email, password: "TempPassword1" } })).status, 401);
+  const fresh = await call("POST", "/api/auth/login", { body: { email, password: "BrandNewPass1" } });
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.json.user.mustChangePassword, false, "the user chose this password themselves");
+  assert.equal((await call("GET", "/api/dashboard", { token: fresh.json.token })).status, 200);
+
+  const left = d1<{ n: number }>(`select count(*) as n from password_reset_tokens where user_id = ${userId}`);
+  assert.equal(left[0].n, 0, "used and leftover links are removed");
 });

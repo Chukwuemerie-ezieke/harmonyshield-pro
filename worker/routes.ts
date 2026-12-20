@@ -1,17 +1,18 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
 import {
   schools, users, complianceItems, threats, incidents, incidentActions, trainingCourses,
   trainingProgress, newsArticles, auditLog,
-  loginSchema, changePasswordSchema, createUserSchema, updateUserSchema, updateComplianceSchema,
+  loginSchema, changePasswordSchema, forgotPasswordSchema, resetPasswordSchema, passwordResetTokens, createUserSchema, updateUserSchema, updateComplianceSchema,
   createIncidentSchema, updateIncidentSchema, createIncidentActionSchema, updateIncidentActionSchema,
   trainingProgressSchema, quizSubmissionSchema, updateSettingsSchema, ipSchema,
   type User, type PublicUser,
 } from "@shared/schema";
 import { hashPassword, verifyPassword } from "@shared/password";
-import { issueToken, requireAuth, requireRole, demoReadOnly, clientIp } from "./auth";
+import { issueToken, requireAuth, requireRole, demoReadOnly, requirePasswordChosen, clientIp } from "./auth";
+import { sendMail, passwordResetMail } from "./mail";
 import { readFeed, checkIPReputation, RSS_FEEDS, type LiveNewsItem, type OTXThreat } from "./feeds";
 import type { AppEnv } from "./env";
 
@@ -113,6 +114,104 @@ api.post("/auth/login", async (c) => {
   return c.json({ token, user: { ...publicUser(user), isDemo: false } });
 });
 
+// ─── Forgot / reset password ───────────────────────
+const RESET_TTL_MINUTES = 30;
+const FORGOT_RESPONSE = {
+  message: "If that email belongs to an active HavonaShield account, we have sent a link to reset the password.",
+};
+
+function base64Url(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export async function hashResetToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return base64Url(new Uint8Array(digest));
+}
+
+/** Always answers the same way, so it cannot be used to find out which emails have accounts. */
+api.post("/auth/forgot-password", async (c) => {
+  const { email } = await body(c, forgotPasswordSchema);
+  await rateLimit(c.env.LOGIN_LIMITER, `forgot:${clientIp(c)}:${email}`);
+
+  const [row] = await c.var.db
+    .select({ user: users, isDemo: schools.isDemo })
+    .from(users)
+    .innerJoin(schools, eq(users.schoolId, schools.id))
+    .where(eq(users.email, email))
+    .limit(1);
+  if (!row || !row.user.isActive || row.isDemo) return c.json(FORGOT_RESPONSE);
+
+  const token = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const created = new Date();
+  // One live link at a time: any earlier unused link stops working.
+  await c.var.db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, row.user.id));
+  await c.var.db.insert(passwordResetTokens).values({
+    userId: row.user.id,
+    tokenHash: await hashResetToken(token),
+    expiresAt: new Date(created.getTime() + RESET_TTL_MINUTES * 60_000).toISOString(),
+    createdAt: created.toISOString(),
+  });
+  await c.var.db.insert(auditLog).values({
+    schoolId: row.user.schoolId, userId: row.user.id, action: "password_reset_requested", entityType: "user",
+    entityId: row.user.id, details: "Password reset link requested", timestamp: now(),
+  });
+
+  // The token sits after "#", so it is never sent to a server or written to request logs.
+  const link = `${c.env.APP_URL}/#/reset-password?token=${token}`;
+  c.executionCtx.waitUntil(sendMail(c.env, passwordResetMail(row.user.email, row.user.name, link, RESET_TTL_MINUTES)));
+  return c.json(FORGOT_RESPONSE);
+});
+
+api.post("/auth/reset-password", async (c) => {
+  const { token, newPassword } = await body(c, resetPasswordSchema);
+  await rateLimit(c.env.LOGIN_LIMITER, `reset:${clientIp(c)}`);
+  const tokenHash = await hashResetToken(token);
+
+  const [row] = await c.var.db
+    .select({ reset: passwordResetTokens, user: users })
+    .from(passwordResetTokens)
+    .innerJoin(users, eq(passwordResetTokens.userId, users.id))
+    .where(
+      and(
+        eq(passwordResetTokens.tokenHash, tokenHash),
+        isNull(passwordResetTokens.usedAt),
+        gt(passwordResetTokens.expiresAt, now()),
+      ),
+    )
+    .limit(1);
+  if (!row || !row.user.isActive) {
+    throw new HTTPException(400, { message: "This reset link is invalid or has expired. Please ask for a new one." });
+  }
+
+  // Mark the link used first, so it cannot be replayed even if two requests race.
+  const [claimed] = await c.var.db
+    .update(passwordResetTokens)
+    .set({ usedAt: now() })
+    .where(and(eq(passwordResetTokens.id, row.reset.id), isNull(passwordResetTokens.usedAt)))
+    .returning({ id: passwordResetTokens.id });
+  if (!claimed) {
+    throw new HTTPException(400, { message: "This reset link is invalid or has expired. Please ask for a new one." });
+  }
+
+  await c.var.db
+    .update(users)
+    .set({
+      password: await hashPassword(newPassword),
+      tokenVersion: sql`${users.tokenVersion} + 1` as unknown as number,
+      mustChangePassword: false,
+    })
+    .where(eq(users.id, row.user.id));
+  await c.var.db.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, row.user.id));
+  await c.var.db.insert(auditLog).values({
+    schoolId: row.user.schoolId, userId: row.user.id, action: "password_reset", entityType: "user",
+    entityId: row.user.id, details: "Password reset with an emailed link", timestamp: now(),
+  });
+  return c.json({ message: "Your password has been changed. You can now sign in." });
+});
+
 /** One-click read-only demo, only on the demo host. */
 api.post("/auth/demo", async (c) => {
   if (!isDemoHost(c)) throw new HTTPException(404, { message: "Not found" });
@@ -133,7 +232,7 @@ api.post("/auth/demo", async (c) => {
 // AUTHENTICATED
 // ═══════════════════════════════════════════════════
 const authed = new Hono<AppEnv>();
-authed.use("*", requireAuth, demoReadOnly, async (c, next) => {
+authed.use("*", requireAuth, requirePasswordChosen, demoReadOnly, async (c, next) => {
   await rateLimit(c.env.API_LIMITER, `user:${c.var.user.id}`);
   await next();
 });
@@ -150,9 +249,12 @@ authed.post("/auth/change-password", async (c) => {
   if (!(await verifyPassword(currentPassword, u.password))) {
     throw new HTTPException(400, { message: "Current password is incorrect" });
   }
+  if (currentPassword === newPassword) {
+    throw new HTTPException(400, { message: "Choose a password that is different from the current one" });
+  }
   const [updated] = await c.var.db
     .update(users)
-    .set({ password: await hashPassword(newPassword), tokenVersion: u.tokenVersion + 1 })
+    .set({ password: await hashPassword(newPassword), tokenVersion: u.tokenVersion + 1, mustChangePassword: false })
     .where(eq(users.id, u.id))
     .returning();
   await audit(c, "password_changed", "user", u.id, "Changed own password");
@@ -433,6 +535,8 @@ authed.post("/users", requireRole("admin"), async (c) => {
     .values({
       ...data,
       password: await hashPassword(data.password),
+      // The admin chose this password, so the new user must replace it on first sign-in.
+      mustChangePassword: true,
       schoolId: c.var.user.schoolId,
       createdAt: now(),
     })

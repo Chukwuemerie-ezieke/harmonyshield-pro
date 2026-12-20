@@ -44,6 +44,8 @@ export interface AuthUser {
   department?: string | null;
   createdAt: string;
   isDemo?: boolean;
+  /** True when someone else set this password; the user must choose their own first. */
+  mustChangePassword?: boolean;
 }
 
 interface AuthContextType {
@@ -54,6 +56,8 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<void>;
   loginDemo: () => Promise<void>;
   updateToken: (token: string) => void;
+  /** After the user replaces a password someone else chose: store the new token and lift the block. */
+  passwordChosen: (token: string) => void;
   logout: () => void;
   hasRole: (...roles: Role[]) => boolean;
 }
@@ -127,11 +131,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback((email: string, password: string) => authenticate("/api/auth/login", { email, password }), [authenticate]);
   const loginDemo = useCallback(() => authenticate("/api/auth/demo"), [authenticate]);
   const updateToken = useCallback((t: string) => setAuthState(t, user), [setAuthState, user]);
+  const passwordChosen = useCallback(
+    (t: string) => setAuthState(t, user ? { ...user, mustChangePassword: false } : user),
+    [setAuthState, user],
+  );
   const hasRole = useCallback((...roles: Role[]) => !!user && roles.includes(user.role), [user]);
 
   return (
     <AuthContext.Provider
-      value={{ user, token, isAuthenticated: !!token && !!user, isLoading, login, loginDemo, updateToken, logout, hasRole }}
+      value={{ user, token, isAuthenticated: !!token && !!user, isLoading, login, loginDemo, updateToken, passwordChosen, logout, hasRole }}
     >
       {children}
     </AuthContext.Provider>

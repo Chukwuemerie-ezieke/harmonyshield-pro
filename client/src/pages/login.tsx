@@ -125,6 +125,12 @@ export default function Login() {
                 </p>
               )}
 
+              <p className="text-right text-xs -mt-2">
+                <a className="text-primary hover:underline" href="#/forgot-password" data-testid="link-forgot-password">
+                  Forgot password?
+                </a>
+              </p>
+
               <Button type="submit" data-testid="button-submit-login" className="w-full font-medium" disabled={isLoading}>
                 {isLoading ? (
                   <>

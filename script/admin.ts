@@ -7,7 +7,7 @@
  *   npm run db:seed-demo [-- --remote]         (Re)create the read-only demo school
  *   npm run school:create -- --name "School" --admin-email a@b.ng --admin-name "Jane Doe" [--state Lagos] [--remote]
  *        Creates a school with the compliance checklist and its first admin.
- *        Prints a one-time temporary password.
+ *        Prints a one-time temporary password. The admin must choose their own password on first sign-in.
  */
 import { parseArgs } from "node:util";
 import { execFileSync } from "node:child_process";
@@ -145,7 +145,7 @@ async function main() {
           ...checklistRows(next, { keepSampleStatus: false, now }),
           insert("users", {
             school_id: next, email, name: a["admin-name"], role: "admin",
-            password: await hashPassword(tempPassword), created_at: now,
+            password: await hashPassword(tempPassword), must_change_password: true, created_at: now,
           }),
           `INSERT INTO audit_log (school_id, user_id, action, entity_type, entity_id, details, timestamp)
              SELECT ${next}, id, 'school_created', 'school', ${next}, 'School onboarded', ${lit(now)} FROM users WHERE email = ${lit(email)};`,
@@ -155,7 +155,7 @@ async function main() {
       console.log(`✓ Created school #${next} "${a.name}"`);
       console.log(`\n  Admin login:        ${email}`);
       console.log(`  Temporary password: ${tempPassword}`);
-      console.log("  → Share this securely; ask them to change it under Settings → Security.\n");
+      console.log("  → Share this securely. They will be asked to choose their own password when they first sign in.\n");
       break;
     }
 
