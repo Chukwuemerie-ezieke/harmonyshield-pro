@@ -4,9 +4,11 @@ import { secureHeaders } from "hono/secure-headers";
 import { openDb } from "./db";
 import { api } from "./routes";
 import { refreshFeeds } from "./feeds";
+import { purgeOldRecords } from "./retention";
 import type { AppEnv, Env } from "./env";
 
 const app = new Hono<AppEnv>();
+const RETENTION_CRON = "0 2 * * *";
 
 // ─── Host routing ──────────────────────────────────
 // www.havonashield.tech → havonashield.tech; apex "/" serves the marketing page.
@@ -49,9 +51,9 @@ app.onError((err, c) => {
 export default {
   fetch: app.fetch,
 
-  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(
-      refreshFeeds(openDb(env.DB), env),
-    );
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    const db = openDb(env.DB);
+    // Daily at 02:00 UTC: apply the retention limits in the privacy notice. Otherwise: refresh feeds.
+    ctx.waitUntil(event.cron === RETENTION_CRON ? purgeOldRecords(db) : refreshFeeds(db, env));
   },
 } satisfies ExportedHandler<Env>;

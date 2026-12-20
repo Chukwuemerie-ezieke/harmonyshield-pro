@@ -723,6 +723,53 @@ authed.get("/settings", async (c) => {
   return c.json(school);
 });
 
+/**
+ * Everything HavonaShield holds for the caller's school, as one JSON file (admins only).
+ * Lets a school answer access and portability requests (NDPA ss.34 and 38) and take its
+ * data with it when it leaves. Password hashes and session versions are never included.
+ */
+authed.get("/settings/export", requireRole("admin"), async (c) => {
+  const { db, user } = c.var;
+  const [[school], members, items, incidentList, actions, progress, auditEntries] = await Promise.all([
+    db.select().from(schools).where(eq(schools.id, user.schoolId)),
+    db.select().from(users).where(eq(users.schoolId, user.schoolId)).orderBy(asc(users.id)),
+    db.select().from(complianceItems).where(eq(complianceItems.schoolId, user.schoolId)).orderBy(asc(complianceItems.id)),
+    db.select().from(incidents).where(eq(incidents.schoolId, user.schoolId)).orderBy(asc(incidents.id)),
+    db
+      .select({ action: incidentActions })
+      .from(incidentActions)
+      .innerJoin(incidents, eq(incidentActions.incidentId, incidents.id))
+      .where(eq(incidents.schoolId, user.schoolId))
+      .orderBy(asc(incidentActions.id)),
+    db
+      .select({ progress: trainingProgress, courseTitle: trainingCourses.title })
+      .from(trainingProgress)
+      .innerJoin(users, eq(trainingProgress.userId, users.id))
+      .innerJoin(trainingCourses, eq(trainingProgress.courseId, trainingCourses.id))
+      .where(eq(users.schoolId, user.schoolId))
+      .orderBy(asc(trainingProgress.id)),
+    db.select().from(auditLog).where(eq(auditLog.schoolId, user.schoolId)).orderBy(asc(auditLog.id)),
+  ]);
+  if (!school) throw new HTTPException(404, { message: "School not found" });
+  if (!user.isDemo) await audit(c, "data_exported", "school", school.id, "Downloaded all school data");
+
+  const exportedAt = now();
+  const fileName = `havonashield-${school.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "school"}-${exportedAt.slice(0, 10)}.json`;
+  c.header("Content-Disposition", `attachment; filename="${fileName}"`);
+  return c.json({
+    exportedAt,
+    exportedBy: { id: user.id, name: user.name },
+    format: "HavonaShield school export, version 1",
+    school,
+    users: members.map(publicUser),
+    complianceItems: items,
+    incidents: incidentList,
+    incidentActions: actions.map((a) => a.action),
+    trainingProgress: progress.map((p) => ({ ...p.progress, courseTitle: p.courseTitle })),
+    auditLog: auditEntries,
+  });
+});
+
 authed.put("/settings", requireRole("admin"), async (c) => {
   const data = await body(c, updateSettingsSchema);
   const [updated] = await c.var.db

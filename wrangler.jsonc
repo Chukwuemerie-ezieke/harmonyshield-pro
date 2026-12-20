@@ -30,8 +30,8 @@
   // onboarded first: `npx wrangler email sending enable <domain>`. Without it, resets are logged and skipped.
   "send_email": [{ "name": "EMAIL" }],
 
-  // Refresh live threat/news feeds every 15 minutes
-  "triggers": { "crons": ["*/15 * * * *"] },
+  // Refresh live threat/news feeds every 15 minutes; apply data-retention limits daily at 02:00 UTC
+  "triggers": { "crons": ["*/15 * * * *", "0 2 * * *"] },
 
   // Workers Rate Limiting (per key, per 60s)
   "ratelimits": [

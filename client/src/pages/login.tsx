@@ -163,7 +163,9 @@ export default function Login() {
         </Card>
 
         <p className="text-center text-xs text-gray-500 mt-6">
-          {BRAND.name} by {BRAND.company}
+          {BRAND.name} by {BRAND.company} ·{" "}
+          <a className="hover:underline" href="/privacy">Privacy</a> ·{" "}
+          <a className="hover:underline" href="/terms">Terms</a>
         </p>
       </div>
     </div>

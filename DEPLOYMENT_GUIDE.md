@@ -147,9 +147,10 @@ Tests (with `npm run dev` running):
 TEST_ADMIN_EMAIL=admin@dev.ng TEST_ADMIN_PASSWORD='<printed password>' npm test
 ```
 
-To trigger the feed-refresh cron locally:
+To trigger the crons locally, start `wrangler dev` with `--test-scheduled`, then:
 ```bash
-curl "http://127.0.0.1:8787/cdn-cgi/handler/scheduled?cron=*/15+*+*+*+*"
+curl "http://127.0.0.1:8787/cdn-cgi/handler/scheduled?cron=*/15+*+*+*+*"   # refresh feeds
+curl "http://127.0.0.1:8787/cdn-cgi/handler/scheduled?cron=0+2+*+*+*"      # apply retention limits
 ```
 
 ---
@@ -163,4 +164,6 @@ curl "http://127.0.0.1:8787/cdn-cgi/handler/scheduled?cron=*/15+*+*+*+*"
 | Schema change | `npm run db:new-migration -- <name>`, write the SQL, update `shared/schema.ts` to match, then `npm run db:migrate` |
 | Reset demo | `npm run db:seed-demo -- --remote` |
 | Backups | D1 Time Travel (30 days), plus occasional `wrangler d1 export` (see 1.3) |
+| School leaves | Admin downloads their data (Settings → Your school's data), then `npm run school:delete -- --id <id> --confirm "<exact name>" --remote` |
+| Data retention | A daily cron (02:00 UTC) removes sign-in IP addresses after 90 days and activity records after 12 months (`worker/retention.ts`) |
 | Rotate JWT secret | `wrangler secret put JWT_SECRET` (signs everyone out) |

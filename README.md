@@ -22,6 +22,8 @@ HavonaShield addresses the growing cybersecurity challenges facing Nigerian scho
 
 - **Role-Based Access Control** — Four user roles (Admin, DPO, Staff, Teacher) with token-based authentication and strict per-school data isolation.
 
+- **Privacy by design** — Published [privacy notice](client/public/privacy.html), [terms](client/public/terms.html) and a school [data processing agreement](client/public/dpa.html) (drafts for review). Admins can download all of their school's data; sign-in IP addresses are removed after 90 days and activity records after 12 months.
+
 - **Audit Logging** — Every significant action is logged with timestamps, user identity, and entity references for compliance audits.
 
 - **Analytics & Reports** — Dashboard with compliance trends, threat summaries, training completion rates, and incident statistics.

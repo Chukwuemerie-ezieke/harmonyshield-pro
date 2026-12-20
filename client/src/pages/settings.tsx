@@ -13,6 +13,7 @@ import { useState, useEffect } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { TeamSettings, SecuritySettings } from "@/components/team-settings";
+import { DataExportSettings } from "@/components/data-export";
 
 export default function SettingsPage() {
   const { user, hasRole } = useAuth();
@@ -190,6 +191,8 @@ export default function SettingsPage() {
       <SecuritySettings />
 
       {canSeeTeam && <TeamSettings />}
+
+      {hasRole("admin") && <DataExportSettings />}
 
       {/* Integrations */}
       <Card>
