@@ -1,196 +1,249 @@
 /**
- * HavonaShield admin CLI — runs from your machine / CI against DATABASE_URL.
+ * HavonaShield admin CLI for the Cloudflare D1 database. It builds SQL and runs it
+ * with `wrangler d1`, against the local dev database by default, or production with --remote.
  *
- *   npm run db:migrate                         Apply migrations
- *   npm run db:seed                            Upsert training courses (safe to re-run)
- *   npm run db:seed-demo                       (Re)create the read-only demo school
- *   npm run school:create -- --name "School" --admin-email a@b.ng --admin-name "Jane Doe" [--state Lagos]
- *        Creates a school with the NDPR compliance checklist and its first admin.
- *        Prints a one-time temporary password (the admin should change it on first login).
+ *   npm run db:migrate [-- --remote]           Apply the SQL migrations in ./migrations
+ *   npm run db:seed [-- --remote]              Upsert training courses (safe to re-run)
+ *   npm run db:seed-demo [-- --remote]         (Re)create the read-only demo school
+ *   npm run school:create -- --name "School" --admin-email a@b.ng --admin-name "Jane Doe" [--state Lagos] [--remote]
+ *        Creates a school with the compliance checklist and its first admin.
+ *        Prints a one-time temporary password.
  */
 import { parseArgs } from "node:util";
-import { Client } from "pg";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { eq } from "drizzle-orm";
-import * as schema from "../shared/schema";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { complianceTemplate, courses, sampleNews, sampleThreats } from "../shared/seed-content";
 import { hashPassword, randomSecret } from "../shared/password";
 
-const {
-  schools, users, complianceItems, threats, incidents, incidentActions, trainingCourses, newsArticles, auditLog,
-} = schema;
+const DB_NAME = process.env.D1_DATABASE_NAME ?? "havonashield-db";
 
-const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://havona:havona@localhost:5432/havonashield";
+type Value = string | number | boolean | null | undefined;
+
+/** SQL literal. Every value that reaches SQL goes through here. */
+function lit(v: Value): string {
+  if (v === null || v === undefined) return "NULL";
+  if (typeof v === "boolean") return v ? "1" : "0";
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) throw new Error(`Not a finite number: ${v}`);
+    return String(v);
+  }
+  return `'${v.replace(/'/g, "''")}'`;
+}
+
+function insert(table: string, row: Record<string, Value>, suffix = ""): string {
+  const cols = Object.keys(row);
+  return `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map((c) => lit(row[c])).join(", ")})${suffix};`;
+}
 
 function slugify(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 }
 
+function targetFlag(remote: boolean): string {
+  return remote ? "--remote" : "--local";
+}
+
+function wrangler(args: string[]): string {
+  return execFileSync("npx", ["wrangler", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+}
+
+/** Runs a batch of statements from a temporary file. */
+function runSql(statements: string[], remote: boolean) {
+  const dir = mkdtempSync(join(tmpdir(), "havona-"));
+  const file = join(dir, "batch.sql");
+  try {
+    writeFileSync(file, statements.join("\n") + "\n", { mode: 0o600 });
+    wrangler(["d1", "execute", DB_NAME, targetFlag(remote), "--file", file]);
+  } finally {
+    // The file can hold password hashes, so it never outlives the command.
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Runs one read-only query and returns its rows. */
+function query<T>(sql: string, remote: boolean): T[] {
+  const out = wrangler(["d1", "execute", DB_NAME, targetFlag(remote), "--command", sql, "--json"]);
+  const parsed = JSON.parse(out) as Array<{ results: T[] }>;
+  return parsed[0]?.results ?? [];
+}
+
+function checklistRows(schoolId: number, opts: { keepSampleStatus: boolean; dueDate?: string; now: string }) {
+  return complianceTemplate.map(({ category: _c, status, ...item }) =>
+    insert("compliance_items", {
+      school_id: schoolId,
+      item_key: item.itemKey,
+      title: item.title,
+      description: item.description,
+      status: opts.keepSampleStatus ? status : "not_started",
+      weight: item.weight,
+      due_date: opts.dueDate ?? null,
+      updated_at: opts.now,
+    }),
+  );
+}
+
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
-  const client = new Client({ connectionString: DATABASE_URL });
-  await client.connect();
-  const db = drizzle(client, { schema });
+  const remote = rest.includes("--remote");
+  const args = rest.filter((a) => a !== "--remote");
   const now = new Date().toISOString();
 
-  try {
-    switch (command) {
-      case "migrate": {
-        await migrate(db, { migrationsFolder: "./migrations" });
-        console.log("✓ Migrations applied");
-        break;
-      }
-
-      case "seed-courses": {
-        for (const c of courses) {
-          const values = { ...c, slug: slugify(c.title) };
-          await db
-            .insert(trainingCourses)
-            .values(values)
-            .onConflictDoUpdate({
-              target: trainingCourses.slug,
-              set: {
-                title: values.title, description: values.description, durationMin: values.durationMin,
-                icon: values.icon, contentMd: values.contentMd, quizJson: values.quizJson, passMark: values.passMark,
-              },
-            });
-        }
-        console.log(`✓ ${courses.length} training courses upserted`);
-        break;
-      }
-
-      case "create-school": {
-        const { values: a } = parseArgs({
-          args: rest,
-          options: {
-            name: { type: "string" },
-            "admin-email": { type: "string" },
-            "admin-name": { type: "string" },
-            state: { type: "string" },
-            lga: { type: "string" },
-            type: { type: "string", default: "secondary" },
-          },
-        });
-        if (!a.name || !a["admin-email"] || !a["admin-name"]) {
-          throw new Error('Usage: npm run school:create -- --name "School" --admin-email you@school.ng --admin-name "Full Name"');
-        }
-        const email = a["admin-email"].trim().toLowerCase();
-        const [exists] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
-        if (exists) throw new Error(`User ${email} already exists`);
-
-        const tempPassword = randomSecret(12);
-        await db.transaction(async (tx) => {
-          const [school] = await tx
-            .insert(schools)
-            .values({ name: a.name!, state: a.state, lga: a.lga, type: a.type!, createdAt: now })
-            .returning();
-          await tx.insert(complianceItems).values(
-            complianceTemplate.map(({ category: _c, status: _s, ...item }) => ({
-              ...item, schoolId: school.id, status: "not_started", updatedAt: now,
-            })),
-          );
-          const [admin] = await tx
-            .insert(users)
-            .values({
-              schoolId: school.id, email, name: a["admin-name"]!, role: "admin",
-              password: await hashPassword(tempPassword), createdAt: now,
-            })
-            .returning();
-          await tx.insert(auditLog).values({
-            schoolId: school.id, userId: admin.id, action: "school_created", entityType: "school",
-            entityId: school.id, details: "School onboarded", timestamp: now,
-          });
-          console.log(`✓ Created school #${school.id} "${school.name}"`);
-        });
-        console.log(`\n  Admin login:        ${email}`);
-        console.log(`  Temporary password: ${tempPassword}`);
-        console.log("  → Share this securely; ask them to change it under Settings → Security.\n");
-        break;
-      }
-
-      case "seed-demo": {
-        await db.transaction(async (tx) => {
-          // Wipe previous demo school (cascades to users, compliance, incidents…)
-          await tx.delete(schools).where(eq(schools.isDemo, true));
-          await tx.delete(threats);
-          await tx.delete(newsArticles);
-
-          const [school] = await tx
-            .insert(schools)
-            .values({
-              name: "Demo Secondary School", address: "Independence Layout, Enugu", state: "Enugu",
-              lga: "Enugu North", type: "secondary", studentCount: 1200,
-              ndpcRegNumber: "DEMO-0001", isDemo: true, createdAt: now,
-            })
-            .returning();
-
-          // Demo users get random passwords nobody knows: they're only reachable via the demo button.
-          const pw = await hashPassword(randomSecret());
-          const demoUsers = [
-            { name: "Demo Admin", email: "admin@demo.havonashield.tech", role: "admin", department: "ICT" },
-            { name: "Demo DPO", email: "dpo@demo.havonashield.tech", role: "dpo", department: "Data Protection" },
-            { name: "Demo Teacher", email: "teacher@demo.havonashield.tech", role: "teacher", department: "Sciences" },
-          ];
-          const [admin] = await tx
-            .insert(users)
-            .values(demoUsers.map((u) => ({ ...u, schoolId: school.id, password: pw, createdAt: now })))
-            .returning();
-
-          await tx.insert(complianceItems).values(
-            complianceTemplate.map(({ category: _c, ...item }) => ({
-              ...item, schoolId: school.id, dueDate: nextQuarterEnd(), updatedAt: now,
-            })),
-          );
-
-          await tx.insert(threats).values(sampleThreats);
-          await tx.insert(newsArticles).values(sampleNews);
-
-          const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
-          const [inc1, inc2] = await tx
-            .insert(incidents)
-            .values([
-              {
-                schoolId: school.id, reportedBy: "Demo Admin", type: "phishing", severity: "high",
-                status: "investigating", step: 2, createdAt: daysAgo(2),
-                description: "Multiple staff received emails impersonating the principal requesting urgent fund transfers. Two staff members clicked the links.",
-                affectedSystems: "Email System, Staff Accounts", affectedCount: 12,
-              },
-              {
-                schoolId: school.id, reportedBy: "Demo Teacher", type: "malware", severity: "medium",
-                status: "contained", step: 3, createdAt: daysAgo(6),
-                description: "Keylogger-like malware detected on three computer lab workstations.",
-                affectedSystems: "Computer Lab Workstations", affectedCount: 3,
-              },
-              {
-                schoolId: school.id, reportedBy: "Demo DPO", type: "unauthorized_access", severity: "low",
-                status: "resolved", step: 5, createdAt: daysAgo(14), resolvedAt: daysAgo(13),
-                description: "Unusual login attempt on the student records system from an external IP was blocked by the firewall.",
-                affectedSystems: "Student Records System", affectedCount: 0,
-              },
-            ])
-            .returning();
-          await tx.insert(incidentActions).values([
-            { incidentId: inc1.id, action: "Identified and quarantined phishing emails", performedBy: "Demo Admin", status: "completed", notes: "47 similar emails found via mail filters", createdAt: daysAgo(2) },
-            { incidentId: inc1.id, action: "Reset passwords for affected accounts", performedBy: "Demo DPO", status: "in_progress", notes: "2 of 12 accounts reset so far", createdAt: daysAgo(1) },
-            { incidentId: inc2.id, action: "Isolated affected workstations from network", performedBy: "Demo Teacher", status: "completed", notes: "All 3 machines quarantined", createdAt: daysAgo(6) },
-          ]);
-          await tx.insert(auditLog).values([
-            { schoolId: school.id, userId: admin.id, action: "compliance_update", entityType: "compliance", details: 'Updated "NDPC Registration" to compliant', timestamp: daysAgo(3) },
-            { schoolId: school.id, userId: admin.id, action: "incident_created", entityType: "incident", entityId: inc1.id, details: "New phishing incident reported", timestamp: daysAgo(2) },
-            { schoolId: school.id, userId: admin.id, action: "settings_update", entityType: "school", entityId: school.id, details: "Updated school settings", timestamp: daysAgo(1) },
-          ]);
-          console.log(`✓ Demo school #${school.id} seeded`);
-        });
-        break;
-      }
-
-      default:
-        console.log("Commands: migrate | seed-courses | seed-demo | create-school");
-        process.exitCode = 1;
+  switch (command) {
+    case "migrate": {
+      wrangler(["d1", "migrations", "apply", DB_NAME, targetFlag(remote)]);
+      console.log("✓ Migrations applied");
+      break;
     }
-  } finally {
-    await client.end();
+
+    case "seed-courses": {
+      runSql(
+        courses.map((c) =>
+          insert(
+            "training_courses",
+            {
+              slug: slugify(c.title), title: c.title, description: c.description, duration_min: c.durationMin,
+              icon: c.icon, content_md: c.contentMd, quiz_json: c.quizJson, pass_mark: c.passMark,
+            },
+            " ON CONFLICT(slug) DO UPDATE SET title = excluded.title, description = excluded.description," +
+              " duration_min = excluded.duration_min, icon = excluded.icon, content_md = excluded.content_md," +
+              " quiz_json = excluded.quiz_json, pass_mark = excluded.pass_mark",
+          ),
+        ),
+        remote,
+      );
+      console.log(`✓ ${courses.length} training courses upserted`);
+      break;
+    }
+
+    case "create-school": {
+      const { values: a } = parseArgs({
+        args,
+        options: {
+          name: { type: "string" },
+          "admin-email": { type: "string" },
+          "admin-name": { type: "string" },
+          state: { type: "string" },
+          lga: { type: "string" },
+          type: { type: "string", default: "secondary" },
+        },
+      });
+      if (!a.name || !a["admin-email"] || !a["admin-name"]) {
+        throw new Error('Usage: npm run school:create -- --name "School" --admin-email you@school.ng --admin-name "Full Name"');
+      }
+      const email = a["admin-email"].trim().toLowerCase();
+      if (query<{ id: number }>(`SELECT id FROM users WHERE email = ${lit(email)}`, remote).length) {
+        throw new Error(`User ${email} already exists`);
+      }
+      // The CLI can't hold a transaction open on D1, so the new school's id is picked up front.
+      const [{ next }] = query<{ next: number }>("SELECT COALESCE(MAX(id), 0) + 1 AS next FROM schools", remote);
+      const tempPassword = randomSecret(12);
+      runSql(
+        [
+          insert("schools", { id: next, name: a.name, state: a.state, lga: a.lga, type: a.type, created_at: now }),
+          ...checklistRows(next, { keepSampleStatus: false, now }),
+          insert("users", {
+            school_id: next, email, name: a["admin-name"], role: "admin",
+            password: await hashPassword(tempPassword), created_at: now,
+          }),
+          `INSERT INTO audit_log (school_id, user_id, action, entity_type, entity_id, details, timestamp)
+             SELECT ${next}, id, 'school_created', 'school', ${next}, 'School onboarded', ${lit(now)} FROM users WHERE email = ${lit(email)};`,
+        ],
+        remote,
+      );
+      console.log(`✓ Created school #${next} "${a.name}"`);
+      console.log(`\n  Admin login:        ${email}`);
+      console.log(`  Temporary password: ${tempPassword}`);
+      console.log("  → Share this securely; ask them to change it under Settings → Security.\n");
+      break;
+    }
+
+    case "seed-demo": {
+      const demoIds = query<{ id: number }>("SELECT id FROM schools WHERE is_demo = 1", remote).map((r) => r.id);
+      const wipe: string[] = [];
+      for (const id of demoIds) {
+        wipe.push(
+          `DELETE FROM incident_actions WHERE incident_id IN (SELECT id FROM incidents WHERE school_id = ${id});`,
+          `DELETE FROM incidents WHERE school_id = ${id};`,
+          `DELETE FROM compliance_items WHERE school_id = ${id};`,
+          `DELETE FROM training_progress WHERE user_id IN (SELECT id FROM users WHERE school_id = ${id});`,
+          `DELETE FROM users WHERE school_id = ${id};`,
+          `DELETE FROM audit_log WHERE school_id = ${id};`,
+          `DELETE FROM schools WHERE id = ${id};`,
+        );
+      }
+      wipe.push("DELETE FROM threats;", "DELETE FROM news_articles;");
+      runSql(wipe, remote);
+
+      const [{ next: school }] = query<{ next: number }>("SELECT COALESCE(MAX(id), 0) + 1 AS next FROM schools", remote);
+      const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+      // Demo users get random passwords nobody knows: they're only reachable via the demo button.
+      const pw = await hashPassword(randomSecret());
+      const demoUsers = [
+        { name: "Demo Admin", email: "admin@demo.havonashield.tech", role: "admin", department: "ICT" },
+        { name: "Demo DPO", email: "dpo@demo.havonashield.tech", role: "dpo", department: "Data Protection" },
+        { name: "Demo Teacher", email: "teacher@demo.havonashield.tech", role: "teacher", department: "Sciences" },
+      ];
+      const adminId = "(SELECT id FROM users WHERE email = 'admin@demo.havonashield.tech')";
+      // Incident ids are looked up by the start of their description within the demo school.
+      const incidentId = (start: string) =>
+        `(SELECT id FROM incidents WHERE school_id = ${school} AND description LIKE ${lit(start + "%")})`;
+
+      runSql(
+        [
+          insert("schools", {
+            id: school, name: "Demo Secondary School", address: "Independence Layout, Enugu", state: "Enugu",
+            lga: "Enugu North", type: "secondary", student_count: 1200, ndpc_reg_number: "DEMO-0001", is_demo: true, created_at: now,
+          }),
+          ...demoUsers.map((u) => insert("users", { ...u, school_id: school, password: pw, created_at: now })),
+          ...checklistRows(school, { keepSampleStatus: true, dueDate: nextQuarterEnd(), now }),
+          ...sampleThreats.map((t) =>
+            insert("threats", {
+              source: t.source, title: t.title, description: t.description, severity: t.severity, type: t.type,
+              published_at: t.publishedAt, country: t.country, is_education_sector: t.isEducationSector, ioc_data: t.iocData,
+            }),
+          ),
+          ...sampleNews.map((n) =>
+            insert("news_articles", {
+              title: n.title, source: n.source, url: n.url, summary: n.summary, published_at: n.publishedAt, keywords: n.keywords,
+            }),
+          ),
+          insert("incidents", {
+            school_id: school, reported_by: "Demo Admin", type: "phishing", severity: "high", status: "investigating", step: 2,
+            created_at: daysAgo(2),
+            description: "Multiple staff received emails impersonating the principal requesting urgent fund transfers. Two staff members clicked the links.",
+            affected_systems: "Email System, Staff Accounts", affected_count: 12,
+          }),
+          insert("incidents", {
+            school_id: school, reported_by: "Demo Teacher", type: "malware", severity: "medium", status: "contained", step: 3,
+            created_at: daysAgo(6), description: "Keylogger-like malware detected on three computer lab workstations.",
+            affected_systems: "Computer Lab Workstations", affected_count: 3,
+          }),
+          insert("incidents", {
+            school_id: school, reported_by: "Demo DPO", type: "unauthorized_access", severity: "low", status: "resolved", step: 5,
+            created_at: daysAgo(14), resolved_at: daysAgo(13),
+            description: "Unusual login attempt on the student records system from an external IP was blocked by the firewall.",
+            affected_systems: "Student Records System", affected_count: 0,
+          }),
+          `INSERT INTO incident_actions (incident_id, action, performed_by, status, notes, created_at) VALUES
+             (${incidentId("Multiple staff received emails")}, 'Identified and quarantined phishing emails', 'Demo Admin', 'completed', '47 similar emails found via mail filters', ${lit(daysAgo(2))}),
+             (${incidentId("Multiple staff received emails")}, 'Reset passwords for affected accounts', 'Demo DPO', 'in_progress', '2 of 12 accounts reset so far', ${lit(daysAgo(1))}),
+             (${incidentId("Keylogger-like malware")}, 'Isolated affected workstations from network', 'Demo Teacher', 'completed', 'All 3 machines quarantined', ${lit(daysAgo(6))});`,
+          `INSERT INTO audit_log (school_id, user_id, action, entity_type, entity_id, details, timestamp) VALUES
+             (${school}, ${adminId}, 'compliance_update', 'compliance', NULL, 'Updated "NDPC Registration" to compliant', ${lit(daysAgo(3))}),
+             (${school}, ${adminId}, 'incident_created', 'incident', ${incidentId("Multiple staff received emails")}, 'New phishing incident reported', ${lit(daysAgo(2))}),
+             (${school}, ${adminId}, 'settings_update', 'school', ${school}, 'Updated school settings', ${lit(daysAgo(1))});`,
+        ],
+        remote,
+      );
+      console.log(`✓ Demo school #${school} seeded`);
+      break;
+    }
+
+    default:
+      console.log("Commands: migrate | seed-courses | seed-demo | create-school   (add --remote for production)");
+      process.exitCode = 1;
   }
 }
 

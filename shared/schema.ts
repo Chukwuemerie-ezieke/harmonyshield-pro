@@ -1,12 +1,12 @@
-import { pgTable, text, integer, serial, boolean, jsonb, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
-// Timestamps are stored as ISO-8601 strings (text) to keep the API payloads
-// identical to what the client already expects.
+// Cloudflare D1 (SQLite). Timestamps are stored as ISO-8601 strings (text) to keep the
+// API payloads identical to what the client already expects; booleans are 0/1 integers.
 
 // ─── Schools ──────────────────────────────────────────
-export const schools = pgTable("schools", {
-  id: serial("id").primaryKey(),
+export const schools = sqliteTable("schools", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
   name: text("name").notNull(),
   address: text("address"),
   state: text("state"),
@@ -14,7 +14,7 @@ export const schools = pgTable("schools", {
   type: text("type").notNull().default("secondary"),
   studentCount: integer("student_count").default(0),
   ndpcRegNumber: text("ndpc_reg_number"),
-  isDemo: boolean("is_demo").notNull().default(false),
+  isDemo: integer("is_demo", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull(),
 });
 export type School = typeof schools.$inferSelect;
@@ -23,17 +23,17 @@ export type School = typeof schools.$inferSelect;
 export const ROLES = ["admin", "dpo", "teacher", "staff"] as const;
 export type Role = (typeof ROLES)[number];
 
-export const users = pgTable(
+export const users = sqliteTable(
   "users",
   {
-    id: serial("id").primaryKey(),
+    id: integer("id").primaryKey({ autoIncrement: true }),
     schoolId: integer("school_id").notNull().references(() => schools.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
     name: text("name").notNull(),
     password: text("password").notNull(),
     role: text("role").notNull().default("staff"),
     department: text("department"),
-    isActive: boolean("is_active").notNull().default(true),
+    isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     // Bumped on password change / deactivation to invalidate existing tokens.
     tokenVersion: integer("token_version").notNull().default(0),
     lastLoginAt: text("last_login_at"),
@@ -45,10 +45,10 @@ export type User = typeof users.$inferSelect;
 export type PublicUser = Omit<User, "password" | "tokenVersion">;
 
 // ─── Compliance Items ─────────────────────────────────
-export const complianceItems = pgTable(
+export const complianceItems = sqliteTable(
   "compliance_items",
   {
-    id: serial("id").primaryKey(),
+    id: integer("id").primaryKey({ autoIncrement: true }),
     schoolId: integer("school_id").notNull().references(() => schools.id, { onDelete: "cascade" }),
     itemKey: text("item_key").notNull(),
     title: text("title").notNull(),
@@ -63,8 +63,8 @@ export const complianceItems = pgTable(
 export type ComplianceItem = typeof complianceItems.$inferSelect;
 
 // ─── Threats (sample data, shown in demo only) ────────
-export const threats = pgTable("threats", {
-  id: serial("id").primaryKey(),
+export const threats = sqliteTable("threats", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
   source: text("source").notNull(),
   title: text("title").notNull(),
   description: text("description"),
@@ -78,10 +78,10 @@ export const threats = pgTable("threats", {
 export type Threat = typeof threats.$inferSelect;
 
 // ─── Incidents ────────────────────────────────────────
-export const incidents = pgTable(
+export const incidents = sqliteTable(
   "incidents",
   {
-    id: serial("id").primaryKey(),
+    id: integer("id").primaryKey({ autoIncrement: true }),
     schoolId: integer("school_id").notNull().references(() => schools.id, { onDelete: "cascade" }),
     reportedBy: text("reported_by").notNull(),
     type: text("type").notNull(),
@@ -99,10 +99,10 @@ export const incidents = pgTable(
 export type Incident = typeof incidents.$inferSelect;
 
 // ─── Incident Actions ─────────────────────────────────
-export const incidentActions = pgTable(
+export const incidentActions = sqliteTable(
   "incident_actions",
   {
-    id: serial("id").primaryKey(),
+    id: integer("id").primaryKey({ autoIncrement: true }),
     incidentId: integer("incident_id").notNull().references(() => incidents.id, { onDelete: "cascade" }),
     action: text("action").notNull(),
     performedBy: text("performed_by").notNull(),
@@ -115,8 +115,8 @@ export const incidentActions = pgTable(
 export type IncidentAction = typeof incidentActions.$inferSelect;
 
 // ─── Training Courses (global content) ────────────────
-export const trainingCourses = pgTable("training_courses", {
-  id: serial("id").primaryKey(),
+export const trainingCourses = sqliteTable("training_courses", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
   slug: text("slug").notNull().unique(),
   title: text("title").notNull(),
   description: text("description"),
@@ -129,10 +129,10 @@ export const trainingCourses = pgTable("training_courses", {
 export type TrainingCourse = typeof trainingCourses.$inferSelect;
 
 // ─── Training Progress ────────────────────────────────
-export const trainingProgress = pgTable(
+export const trainingProgress = sqliteTable(
   "training_progress",
   {
-    id: serial("id").primaryKey(),
+    id: integer("id").primaryKey({ autoIncrement: true }),
     userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     courseId: integer("course_id").notNull().references(() => trainingCourses.id, { onDelete: "cascade" }),
     status: text("status").notNull().default("not_started"),
@@ -145,8 +145,8 @@ export const trainingProgress = pgTable(
 export type TrainingProgress = typeof trainingProgress.$inferSelect;
 
 // ─── News Articles (sample data, shown in demo only) ──
-export const newsArticles = pgTable("news_articles", {
-  id: serial("id").primaryKey(),
+export const newsArticles = sqliteTable("news_articles", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
   title: text("title").notNull(),
   source: text("source").notNull(),
   url: text("url"),
@@ -157,10 +157,10 @@ export const newsArticles = pgTable("news_articles", {
 export type NewsArticle = typeof newsArticles.$inferSelect;
 
 // ─── Audit Log ────────────────────────────────────────
-export const auditLog = pgTable(
+export const auditLog = sqliteTable(
   "audit_log",
   {
-    id: serial("id").primaryKey(),
+    id: integer("id").primaryKey({ autoIncrement: true }),
     schoolId: integer("school_id"),
     userId: integer("user_id"),
     action: text("action").notNull(),
@@ -174,9 +174,9 @@ export const auditLog = pgTable(
 export type AuditLogEntry = typeof auditLog.$inferSelect;
 
 // ─── Live feed cache (filled by the cron trigger) ─────
-export const feedCache = pgTable("feed_cache", {
+export const feedCache = sqliteTable("feed_cache", {
   key: text("key").primaryKey(),
-  data: jsonb("data").notNull(),
+  data: text("data", { mode: "json" }).notNull(),
   updatedAt: text("updated_at").notNull(),
 });
 

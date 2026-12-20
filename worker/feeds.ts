@@ -184,7 +184,7 @@ export async function fetchOTXThreats(env: Env): Promise<OTXThreat[] | null> {
   throw new Error("OTX returned no pulses");
 }
 
-// ─── Cache (Postgres) ────────────────────────────────
+// ─── Cache (D1) ──────────────────────────────────────
 export async function readFeed<T>(db: Database, key: string): Promise<{ data: T; updatedAt: string } | null> {
   const [row] = await db.select().from(feedCache).where(eq(feedCache.key, key)).limit(1);
   return row ? { data: row.data as T, updatedAt: row.updatedAt } : null;

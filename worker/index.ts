@@ -29,13 +29,8 @@ app.use("*", async (c, next) => {
 app.use("/api/*", secureHeaders({ crossOriginResourcePolicy: "same-origin" }));
 app.use("/api/*", async (c, next) => {
   c.header("Cache-Control", "no-store");
-  const { db, close } = await openDb(c.env.HYPERDRIVE.connectionString);
-  c.set("db", db);
-  try {
-    await next();
-  } finally {
-    c.executionCtx.waitUntil(close());
-  }
+  c.set("db", openDb(c.env.DB));
+  await next();
 });
 app.route("/api", api);
 app.all("/api/*", (c) => c.json({ message: "Not found" }, 404));
@@ -56,14 +51,7 @@ export default {
 
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(
-      (async () => {
-        const { db, close } = await openDb(env.HYPERDRIVE.connectionString);
-        try {
-          await refreshFeeds(db, env);
-        } finally {
-          await close();
-        }
-      })(),
+      refreshFeeds(openDb(env.DB), env),
     );
   },
 } satisfies ExportedHandler<Env>;
