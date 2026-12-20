@@ -312,6 +312,7 @@ test("admins and DPOs see training completion for their own school only", async 
   await call("POST", "/api/users", { token: admin, body: { name: "Trainee", email: staffEmail, role: "staff", password: "TraineePass1" } });
   const staff = await loginAndChoosePassword(staffEmail, "TraineePass1", "TraineeOwnPass2");
   assert.equal((await call("GET", "/api/training/team", { token: staff })).status, 403);
+});
 
 test("the printable report covers only the caller's school and leaves out reporter names", async () => {
   const r = await call("GET", "/api/reports/summary", { token: admin });
