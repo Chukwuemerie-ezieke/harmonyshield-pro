@@ -337,6 +337,7 @@ test("the printable report covers only the caller's school and leaves out report
   await call("POST", "/api/users", { token: admin, body: { name: "Report Staff", email, role: "staff", password: "ReportPass12" } });
   const staff = await loginAndChoosePassword(email, "ReportPass12", "ReportOwnPass3");
   assert.equal((await call("GET", "/api/reports/summary", { token: staff })).status, 403);
+});
 
 test("checklist follows the NDPA 2023 and demo samples name no real organisations", async () => {
   const items = await call("GET", "/api/compliance", { token: admin });
