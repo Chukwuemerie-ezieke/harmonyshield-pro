@@ -4,7 +4,8 @@ import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { z } from "zod";
 import {
   schools, users, complianceItems, threats, incidents, incidentActions, trainingCourses,
-  trainingProgress, newsArticles, auditLog,
+  trainingProgress, newsArticles, auditLog, mediaConsents,
+  createConsentSchema, updateConsentSchema, withdrawConsentSchema, type MediaConsent,
   loginSchema, changePasswordSchema, forgotPasswordSchema, resetPasswordSchema, passwordResetTokens, createUserSchema, updateUserSchema, updateComplianceSchema,
   createIncidentSchema, updateIncidentSchema, createIncidentActionSchema, updateIncidentActionSchema,
   trainingProgressSchema, quizSubmissionSchema, updateSettingsSchema, ipSchema,
@@ -815,6 +816,111 @@ authed.get("/training/team", requireRole("admin", "dpo"), async (c) => {
   });
 });
 
+// ─── Photo and media consent register ──────────────
+// Teachers can look up who may appear where; only admins and DPOs change records.
+// Audit entries name the record number, never the pupil, so children's names stay in one place.
+const todayLagos = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
+
+function consentView(row: MediaConsent, today = todayLagos()) {
+  let uses: string[] = [];
+  try {
+    uses = JSON.parse(row.uses);
+  } catch {
+    uses = [];
+  }
+  const status = row.withdrawnAt ? "withdrawn" : row.validUntil < today ? "expired" : "active";
+  return { ...row, uses, status, allowedUses: status === "active" ? uses : [] };
+}
+
+async function loadConsent(c: C, id: number) {
+  const [row] = await c.var.db
+    .select()
+    .from(mediaConsents)
+    .where(and(eq(mediaConsents.id, id), eq(mediaConsents.schoolId, c.var.user.schoolId)));
+  if (!row) throw new HTTPException(404, { message: "Consent record not found" });
+  return row;
+}
+
+authed.get("/consents", requireRole("admin", "dpo", "teacher"), async (c) => {
+  const rows = await c.var.db
+    .select()
+    .from(mediaConsents)
+    .where(eq(mediaConsents.schoolId, c.var.user.schoolId))
+    .orderBy(asc(mediaConsents.className), asc(mediaConsents.pupil));
+  const today = todayLagos();
+  const list = rows.map((r) => consentView(r, today));
+  return c.json({
+    today,
+    consents: list,
+    summary: {
+      total: list.length,
+      active: list.filter((r) => r.status === "active").length,
+      withdrawn: list.filter((r) => r.status === "withdrawn").length,
+      expired: list.filter((r) => r.status === "expired").length,
+    },
+  });
+});
+
+authed.post("/consents", requireRole("admin", "dpo"), async (c) => {
+  const data = await body(c, createConsentSchema);
+  const at = now();
+  const [row] = await c.var.db
+    .insert(mediaConsents)
+    .values({
+      ...data,
+      uses: JSON.stringify(data.uses),
+      schoolId: c.var.user.schoolId,
+      recordedBy: c.var.user.name,
+      createdAt: at,
+      updatedAt: at,
+    })
+    .returning();
+  await audit(c, "consent_recorded", "consent", row.id, `Recorded photo consent #${row.id} (${data.uses.length} uses allowed)`);
+  return c.json(consentView(row), 201);
+});
+
+authed.put("/consents/:id", requireRole("admin", "dpo"), async (c) => {
+  const id = idParam(c);
+  const data = await body(c, updateConsentSchema);
+  const existing = await loadConsent(c, id);
+  const consentDate = data.consentDate ?? existing.consentDate;
+  const validUntil = data.validUntil ?? existing.validUntil;
+  if (validUntil < consentDate) throw new HTTPException(400, { message: "validUntil: must be on or after the consent date" });
+  const { uses, ...rest } = data;
+  const [row] = await c.var.db
+    .update(mediaConsents)
+    .set({ ...rest, ...(uses ? { uses: JSON.stringify(uses) } : {}), updatedAt: now() })
+    .where(and(eq(mediaConsents.id, id), eq(mediaConsents.schoolId, c.var.user.schoolId)))
+    .returning();
+  await audit(c, "consent_updated", "consent", id, `Updated photo consent #${id}`);
+  return c.json(consentView(row));
+});
+
+/** A parent or guardian withdrew consent: from now on no use is allowed. */
+authed.post("/consents/:id/withdraw", requireRole("admin", "dpo"), async (c) => {
+  const id = idParam(c);
+  const { note } = await body(c, withdrawConsentSchema);
+  const existing = await loadConsent(c, id);
+  if (existing.withdrawnAt) throw new HTTPException(400, { message: "Consent was already withdrawn" });
+  const at = now();
+  const [row] = await c.var.db
+    .update(mediaConsents)
+    .set({ withdrawnAt: at, withdrawnNote: note ?? null, updatedAt: at })
+    .where(and(eq(mediaConsents.id, id), eq(mediaConsents.schoolId, c.var.user.schoolId)))
+    .returning();
+  await audit(c, "consent_withdrawn", "consent", id, `Photo consent #${id} withdrawn`);
+  return c.json(consentView(row));
+});
+
+/** For erasure requests, or records entered by mistake. */
+authed.delete("/consents/:id", requireRole("admin", "dpo"), async (c) => {
+  const id = idParam(c);
+  await loadConsent(c, id);
+  await c.var.db.delete(mediaConsents).where(and(eq(mediaConsents.id, id), eq(mediaConsents.schoolId, c.var.user.schoolId)));
+  await audit(c, "consent_deleted", "consent", id, `Deleted photo consent #${id}`);
+  return c.json({ deleted: true });
+});
+
 // ─── News ──────────────────────────────────────────
 authed.get("/news", async (c) => {
   const live = ((await readFeed<LiveNewsItem[]>(c.var.db, "news"))?.data ?? []).slice(0, 10);
@@ -1009,7 +1115,7 @@ authed.get("/settings", async (c) => {
  */
 authed.get("/settings/export", requireRole("admin"), async (c) => {
   const { db, user } = c.var;
-  const [[school], members, items, incidentList, actions, progress, auditEntries] = await Promise.all([
+  const [[school], members, items, incidentList, actions, progress, auditEntries, consentRows] = await Promise.all([
     db.select().from(schools).where(eq(schools.id, user.schoolId)),
     db.select().from(users).where(eq(users.schoolId, user.schoolId)).orderBy(asc(users.id)),
     db.select().from(complianceItems).where(eq(complianceItems.schoolId, user.schoolId)).orderBy(asc(complianceItems.id)),
@@ -1028,6 +1134,7 @@ authed.get("/settings/export", requireRole("admin"), async (c) => {
       .where(eq(users.schoolId, user.schoolId))
       .orderBy(asc(trainingProgress.id)),
     db.select().from(auditLog).where(eq(auditLog.schoolId, user.schoolId)).orderBy(asc(auditLog.id)),
+    db.select().from(mediaConsents).where(eq(mediaConsents.schoolId, user.schoolId)).orderBy(asc(mediaConsents.id)),
   ]);
   if (!school) throw new HTTPException(404, { message: "School not found" });
   if (!user.isDemo) await audit(c, "data_exported", "school", school.id, "Downloaded all school data");
@@ -1046,6 +1153,7 @@ authed.get("/settings/export", requireRole("admin"), async (c) => {
     incidentActions: actions.map((a) => a.action),
     trainingProgress: progress.map((p) => ({ ...p.progress, courseTitle: p.courseTitle })),
     auditLog: auditEntries,
+    mediaConsents: consentRows.map((r) => consentView(r)),
   });
 });
 

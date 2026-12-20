@@ -621,3 +621,79 @@ test("breach notice drafts are filled in for the school's DPO and stay inside th
   assert.equal((await call("GET", `/api/incidents/${breach.json.id}/notices`, { token: teacher })).status, 403);
   assert.equal((await call("PUT", `/api/incidents/${breach.json.id}`, { token: teacher, body: { ndpcNotifiedAt: new Date().toISOString() } })).status, 403);
 });
+
+test("photo consent register: teachers can check, only admins and DPOs record, and withdrawal stops every use", async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const nextYear = new Date(Date.now() + 300 * 86_400_000).toISOString().slice(0, 10);
+  const base = { pupil: `Ada Test ${suffix}`, className: "JSS 2B", guardianName: "Mrs Test", method: "paper_form", consentDate: today, validUntil: nextYear };
+
+  assert.equal((await call("POST", "/api/consents", { token: admin, body: { ...base, uses: ["made_up"] } })).status, 400);
+  assert.equal((await call("POST", "/api/consents", { token: admin, body: { ...base, uses: ["social_media"], validUntil: "2020-01-01" } })).status, 400);
+
+  const created = await call("POST", "/api/consents", { token: admin, body: { ...base, uses: ["school_website", "social_media", "social_media"], evidence: "Admissions file" } });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  assert.deepEqual(created.json.uses, ["school_website", "social_media"], "duplicates removed");
+  assert.equal(created.json.status, "active");
+  assert.deepEqual(created.json.allowedUses, ["school_website", "social_media"]);
+
+  const email = `consentteacher${suffix}@test.ng`;
+  await call("POST", "/api/users", { token: admin, body: { name: "Consent Teacher", email, role: "teacher", password: "TempPass12345" } });
+  const teacher = await loginAndChoosePassword(email, "TempPass12345", "ConsentTeacherOwn1");
+  const seen = await call("GET", "/api/consents", { token: teacher });
+  assert.equal(seen.status, 200);
+  assert.ok(seen.json.consents.some((r: any) => r.id === created.json.id));
+  assert.equal((await call("POST", "/api/consents", { token: teacher, body: { ...base, uses: [] } })).status, 403);
+  assert.equal((await call("POST", `/api/consents/${created.json.id}/withdraw`, { token: teacher, body: {} })).status, 403);
+
+  const staffEmail = `consentstaff${suffix}@test.ng`;
+  await call("POST", "/api/users", { token: admin, body: { name: "Consent Staff", email: staffEmail, role: "staff", password: "TempPass12345" } });
+  const staff = await loginAndChoosePassword(staffEmail, "TempPass12345", "ConsentStaffOwn1");
+  assert.equal((await call("GET", "/api/consents", { token: staff })).status, 403, "only people who post photos need the list");
+
+  // Other schools cannot see or change it.
+  const demoList = await call("GET", "/api/consents", { token: demo });
+  assert.ok(!demoList.json.consents.some((r: any) => r.id === created.json.id));
+
+  const edited = await call("PUT", `/api/consents/${created.json.id}`, { token: admin, body: { uses: ["internal_display"] } });
+  assert.equal(edited.status, 200, JSON.stringify(edited.json));
+  assert.deepEqual(edited.json.uses, ["internal_display"]);
+
+  const withdrawn = await call("POST", `/api/consents/${created.json.id}/withdraw`, { token: admin, body: { note: "Parent phoned the school" } });
+  assert.equal(withdrawn.status, 200, JSON.stringify(withdrawn.json));
+  assert.equal(withdrawn.json.status, "withdrawn");
+  assert.deepEqual(withdrawn.json.allowedUses, []);
+  assert.equal((await call("POST", `/api/consents/${created.json.id}/withdraw`, { token: admin, body: {} })).status, 400);
+
+  const audit = await call("GET", "/api/audit", { token: admin });
+  const consentEntries = audit.json.filter((a: any) => a.entityType === "consent");
+  assert.ok(consentEntries.length >= 3);
+  assert.ok(consentEntries.every((a: any) => !a.details.includes(base.pupil)), "the audit log never names the pupil");
+
+  const exported: any = await (await fetch(`${BASE}/api/settings/export`, { headers: { Authorization: `Bearer ${admin}` } })).json();
+  assert.ok(exported.mediaConsents.some((r: any) => r.id === created.json.id), "consents are in the school's data export");
+
+  assert.equal((await call("DELETE", `/api/consents/${created.json.id}`, { token: admin })).status, 200);
+  assert.equal((await call("DELETE", `/api/consents/${created.json.id}`, { token: admin })).status, 404);
+});
+
+test("expired and withdrawn consent records are deleted a year after they end", async () => {
+  const settings = await call("GET", "/api/settings", { token: admin });
+  const schoolId = Number(settings.json.id);
+  const day = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+  const mark = `retain${suffix}`;
+  d1(
+    "insert into media_consents (school_id, pupil, uses, method, consent_date, valid_until, withdrawn_at, recorded_by, created_at, updated_at) values " +
+      `(${schoolId}, '${mark}-old', '[]', 'paper_form', '${day(800).slice(0, 10)}', '${day(400).slice(0, 10)}', null, 'CI', '${day(800)}', '${day(800)}'), ` +
+      `(${schoolId}, '${mark}-withdrawn', '[]', 'paper_form', '${day(500).slice(0, 10)}', '${day(-100).slice(0, 10)}', '${day(380)}', 'CI', '${day(500)}', '${day(380)}'), ` +
+      `(${schoolId}, '${mark}-recent', '[]', 'paper_form', '${day(500).slice(0, 10)}', '${day(30).slice(0, 10)}', null, 'CI', '${day(500)}', '${day(500)}')`,
+  );
+  const trigger = await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent("0 2 * * *")}`);
+  assert.equal(trigger.status, 200);
+  let left: { pupil: string }[] = [];
+  for (let i = 0; i < 10; i++) {
+    left = d1(`select pupil from media_consents where pupil like '${mark}-%'`);
+    if (left.length === 1) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  assert.deepEqual(left.map((r) => r.pupil), [`${mark}-recent`]);
+});

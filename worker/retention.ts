@@ -1,6 +1,7 @@
 import { and, eq, like, lt } from "drizzle-orm";
 import { auditLog } from "@shared/schema";
 import type { Database } from "./db";
+import { purgeHubRecords } from "./retention-hub";
 
 /** How long HavonaShield keeps activity records. The privacy notice states these numbers. */
 export const AUDIT_LOG_RETENTION_DAYS = 365;
@@ -13,6 +14,7 @@ const daysAgo = (days: number, from: Date) => new Date(from.getTime() - days * 8
  * audit entries after 12 months. Runs from the daily cron trigger.
  */
 export async function purgeOldRecords(db: Database, now = new Date()) {
+  await purgeHubRecords(db, now);
   await db
     .update(auditLog)
     .set({ details: "Signed in (IP address removed after 90 days)" })
