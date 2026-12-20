@@ -294,4 +294,21 @@ test("a reset link sets a new password once, ends old sessions and then stops wo
 
   const left = d1<{ n: number }>(`select count(*) as n from password_reset_tokens where user_id = ${userId}`);
   assert.equal(left[0].n, 0, "used and leftover links are removed");
+
+test("admins and DPOs see training completion for their own school only", async () => {
+  const r = await call("GET", "/api/training/team", { token: admin });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.ok(r.json.courses.length > 0);
+  const me = await call("GET", "/api/auth/me", { token: admin });
+  const mine = r.json.staff.find((s: any) => s.id === me.json.id);
+  assert.ok(mine, "the admin appears in their own school's list");
+  assert.ok(mine.completed >= 1, "the course passed earlier counts as completed");
+  assert.ok(r.json.staff.every((s: any) => s.email === undefined && s.password === undefined), "no emails or hashes");
+  assert.ok(!r.json.staff.some((s: any) => s.name.startsWith("Demo ")), "no other school's staff");
+  assert.equal(typeof r.json.summary.averagePercent, "number");
+
+  const staffEmail = `trainee${suffix}@test.ng`;
+  await call("POST", "/api/users", { token: admin, body: { name: "Trainee", email: staffEmail, role: "staff", password: "TraineePass1" } });
+  const staff = await loginAndChoosePassword(staffEmail, "TraineePass1", "TraineeOwnPass2");
+  assert.equal((await call("GET", "/api/training/team", { token: staff })).status, 403);
 });

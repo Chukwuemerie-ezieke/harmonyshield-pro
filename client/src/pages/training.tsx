@@ -12,6 +12,8 @@ import {
 import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { useRoute } from "wouter";
+import { useAuth } from "@/lib/auth";
+import { StaffTrainingProgress } from "@/components/staff-training";
 
 const iconMap: Record<string, any> = {
   Shield, Mail, Lock, AlertTriangle, Globe, HardDrive,
@@ -19,6 +21,7 @@ const iconMap: Record<string, any> = {
 
 export default function Training() {
   const { toast } = useToast();
+  const { hasRole } = useAuth();
   const [, params] = useRoute("/training/:id");
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(params?.id ? Number(params.id) : null);
   const [quizMode, setQuizMode] = useState(false);
@@ -270,6 +273,8 @@ export default function Training() {
           <Progress value={completionPct} className="h-2" />
         </CardContent>
       </Card>
+
+      {hasRole("admin", "dpo") && <StaffTrainingProgress />}
 
       {/* Course Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
