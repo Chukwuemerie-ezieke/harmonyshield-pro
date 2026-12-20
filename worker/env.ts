@@ -62,6 +62,9 @@ export interface AuthUser {
   schoolId: number;
   isDemo: boolean;
   mustChangePassword: boolean;
+  twoStepEnabled: boolean;
+  /** The school requires two-step sign-in for this role and the user has not set it up yet. */
+  mustSetUpTwoStep: boolean;
 }
 
 export type AppEnv = {

@@ -6,6 +6,7 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:8787";
 const ADMIN_EMAIL = process.env.TEST_ADMIN_EMAIL!;
@@ -57,6 +58,35 @@ async function loginAndChoosePassword(email: string, tempPassword: string, newPa
 async function hashResetToken(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   return Buffer.from(digest).toString("base64url");
+}
+
+/** The 6-digit code an authenticator app would show for this base32 secret at a 30-second step. */
+function totp(secret: string, step = Math.floor(Date.now() / 30_000)): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of secret.replace(/\s/g, "").toUpperCase()) bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const mac = createHmac("sha1", key).update(counter).digest();
+  const offset = mac[mac.length - 1] & 0x0f;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** Creates a user, has them choose a password, and turns on two-step sign-in. */
+async function userWithTwoStep(role: string, label: string) {
+  const email = `${label}${suffix}@test.ng`;
+  const password = `${label}-Own-Pass-123`;
+  const created = await call("POST", "/api/users", { token: admin, body: { name: `Two Step ${label}`, email, role, password: "TempPass12345" } });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const token = await loginAndChoosePassword(email, "TempPass12345", password);
+  const setup = await call("POST", "/api/auth/two-step/setup", { token });
+  assert.equal(setup.status, 200, JSON.stringify(setup.json));
+  assert.match(setup.json.otpauthUrl, /^otpauth:\/\/totp\//);
+  const step = Math.floor(Date.now() / 30_000);
+  const enabled = await call("POST", "/api/auth/two-step/enable", { token, body: { code: totp(setup.json.secret, step) } });
+  assert.equal(enabled.status, 200, JSON.stringify(enabled.json));
+  return { id: Number(created.json.id), email, password, token, secret: setup.json.secret as string, step, recoveryCodes: enabled.json.recoveryCodes as string[] };
 }
 
 let admin: string;
@@ -418,4 +448,102 @@ test("plans are public and fall back to price on request", async () => {
     assert.ok(Array.isArray(plan.features));
   }
   assert.equal(r.json.salesEmail, "info@harmonydigitalconsults.com.ng");
+});
+
+test("two-step sign-in: a code is needed after the password, and secrets never leave the server", async () => {
+  const u = await userWithTwoStep("dpo", "twostep");
+  assert.equal(u.recoveryCodes.length, 8);
+
+  const first = await call("POST", "/api/auth/login", { body: { email: u.email, password: u.password } });
+  assert.equal(first.status, 200);
+  assert.equal(first.json.twoStepRequired, true);
+  assert.equal(first.json.token, undefined, "no session before the code");
+  assert.equal((await call("GET", "/api/dashboard", { token: first.json.challenge })).status, 401, "a challenge is not a session");
+
+  const wrong = await call("POST", "/api/auth/login/two-step", { body: { challenge: first.json.challenge, code: "000000" === totp(u.secret) ? "111111" : "000000" } });
+  assert.equal(wrong.status, 401);
+  assert.equal((await call("POST", "/api/auth/login/two-step", { body: { challenge: "x".repeat(40), code: "123456" } })).status, 401);
+
+  const next = totp(u.secret, u.step + 1);
+  const ok = await call("POST", "/api/auth/login/two-step", { body: { challenge: first.json.challenge, code: next } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.equal((await call("GET", "/api/dashboard", { token: ok.json.token })).status, 200);
+  const replay = await call("POST", "/api/auth/login/two-step", { body: { challenge: first.json.challenge, code: next } });
+  assert.equal(replay.status, 401, "a code works once");
+
+  // Recovery codes work once each.
+  const again = await call("POST", "/api/auth/login", { body: { email: u.email, password: u.password } });
+  const viaRecovery = await call("POST", "/api/auth/login/two-step", { body: { challenge: again.json.challenge, code: u.recoveryCodes[0].toUpperCase() } });
+  assert.equal(viaRecovery.status, 200, JSON.stringify(viaRecovery.json));
+  const third = await call("POST", "/api/auth/login", { body: { email: u.email, password: u.password } });
+  assert.equal((await call("POST", "/api/auth/login/two-step", { body: { challenge: third.json.challenge, code: u.recoveryCodes[0] } })).status, 401);
+
+  const me = await call("GET", "/api/auth/me", { token: viaRecovery.json.token });
+  assert.equal(me.json.twoStepEnabled, true);
+  assert.equal(me.json.recoveryCodesLeft, 7);
+  for (const field of ["twoStepSecret", "twoStepLastStep", "twoStepRecoveryCodes"]) {
+    assert.equal(me.json[field], undefined, `${field} is never returned`);
+  }
+  const list = await call("GET", "/api/users", { token: admin });
+  assert.ok(list.json.every((x: any) => x.twoStepSecret === undefined && x.twoStepRecoveryCodes === undefined));
+  const exported: any = await (await fetch(`${BASE}/api/settings/export`, { headers: { Authorization: `Bearer ${admin}` } })).json();
+  assert.ok(exported.users.every((x: any) => x.twoStepSecret === undefined && x.twoStepRecoveryCodes === undefined));
+
+  // Turning it off needs the password and a code.
+  assert.equal((await call("POST", "/api/auth/two-step/disable", { token: viaRecovery.json.token, body: { password: "wrong-password", code: u.recoveryCodes[1] } })).status, 400);
+  const off = await call("POST", "/api/auth/two-step/disable", { token: viaRecovery.json.token, body: { password: u.password, code: u.recoveryCodes[2] } });
+  assert.equal(off.status, 200, JSON.stringify(off.json));
+  const plain = await call("POST", "/api/auth/login", { body: { email: u.email, password: u.password } });
+  assert.ok(plain.json.token, "no code needed once it is off");
+});
+
+test("an admin can reset a lost two-step sign-in, which ends that person's sessions", async () => {
+  const u = await userWithTwoStep("teacher", "lostphone");
+  assert.equal((await call("POST", `/api/users/${u.id}/two-step/reset`, { token: u.token })).status, 403, "admins only");
+  const me = await call("GET", "/api/auth/me", { token: admin });
+  assert.equal((await call("POST", `/api/users/${me.json.id}/two-step/reset`, { token: admin })).status, 400, "not for your own account");
+  const reset = await call("POST", `/api/users/${u.id}/two-step/reset`, { token: admin });
+  assert.equal(reset.status, 200, JSON.stringify(reset.json));
+  assert.equal(reset.json.twoStepEnabled, false);
+  assert.equal((await call("GET", "/api/auth/me", { token: u.token })).status, 401, "sessions end");
+  const plain = await call("POST", "/api/auth/login", { body: { email: u.email, password: u.password } });
+  assert.ok(plain.json.token);
+  const audit = await call("GET", "/api/audit", { token: admin });
+  assert.ok(audit.json.some((a: any) => a.action === "two_step_reset"));
+});
+
+test("a school can require two-step sign-in for admins and DPOs", async () => {
+  assert.equal(
+    (await call("PUT", "/api/settings/two-step", { token: admin, body: { required: true } })).status,
+    400,
+    "an admin without two-step cannot require it",
+  );
+  const lead = await userWithTwoStep("admin", "leadadmin");
+  const dpoEmail = `rulesdpo${suffix}@test.ng`;
+  await call("POST", "/api/users", { token: admin, body: { name: "Rules DPO", email: dpoEmail, role: "dpo", password: "TempPass12345" } });
+  const dpo = await loginAndChoosePassword(dpoEmail, "TempPass12345", "RulesDpoOwn123");
+  const staffEmail = `rulesstaff${suffix}@test.ng`;
+  await call("POST", "/api/users", { token: admin, body: { name: "Rules Staff", email: staffEmail, role: "staff", password: "TempPass12345" } });
+  const staff = await loginAndChoosePassword(staffEmail, "TempPass12345", "RulesStaffOwn123");
+
+  const on = await call("PUT", "/api/settings/two-step", { token: lead.token, body: { required: true } });
+  assert.equal(on.status, 200, JSON.stringify(on.json));
+  try {
+    assert.equal((await call("GET", "/api/dashboard", { token: dpo })).status, 403, "a DPO without two-step is held back");
+    const me = await call("GET", "/api/auth/me", { token: dpo });
+    assert.equal(me.status, 200);
+    assert.equal(me.json.mustSetUpTwoStep, true);
+    assert.equal((await call("POST", "/api/auth/two-step/setup", { token: dpo })).status, 200, "but can set it up");
+    assert.equal((await call("GET", "/api/dashboard", { token: staff })).status, 200, "staff are not affected");
+    assert.equal((await call("GET", "/api/dashboard", { token: lead.token })).status, 200);
+    const fresh = await call("POST", "/api/auth/login", { body: { email: dpoEmail, password: "RulesDpoOwn123" } });
+    assert.equal(fresh.json.user.mustSetUpTwoStep, true);
+    const recovery = lead.recoveryCodes[0];
+    const blocked = await call("POST", "/api/auth/two-step/disable", { token: lead.token, body: { password: lead.password, code: recovery } });
+    assert.equal(blocked.status, 400, "cannot turn it off while the school requires it");
+  } finally {
+    const off = await call("PUT", "/api/settings/two-step", { token: lead.token, body: { required: false } });
+    assert.equal(off.status, 200, JSON.stringify(off.json));
+  }
+  assert.equal((await call("GET", "/api/dashboard", { token: admin })).status, 200);
 });
