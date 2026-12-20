@@ -110,3 +110,7 @@ npm run dev   # http://localhost:8787
 ---
 
 Developed by **Harmony Digital Consults Ltd**.
+
+## Licence
+
+Copyright © 2026 Harmony Digital Consults Ltd. All rights reserved. This is proprietary software; see [LICENSE](./LICENSE). Third-party packages it uses keep their own licences.
