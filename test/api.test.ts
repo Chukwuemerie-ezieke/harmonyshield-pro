@@ -764,3 +764,24 @@ test("payment check log refuses account numbers and shows staff only their own c
   const exported: any = await (await fetch(`${BASE}/api/settings/export`, { headers: { Authorization: `Bearer ${admin}` } })).json();
   assert.ok(exported.paymentChecks.some((p: any) => p.id === mine.json.id));
 });
+
+test("exam kits cover CBT exam day and safe results release", async () => {
+  const list = await call("GET", "/api/playbooks", { token: admin });
+  const exams = list.json.playbooks.filter((p: any) => p.category === "exams").map((p: any) => p.slug);
+  assert.deepEqual(exams.sort(), ["cbt-exam-day", "results-release"]);
+  assert.equal(list.json.categories.exams, "Exams and results");
+
+  const cbt = await call("GET", "/api/playbooks/cbt-exam-day", { token: admin });
+  assert.ok(cbt.json.items.some((i: any) => i.key === "question_bank_access"));
+  assert.match(cbt.json.summary, /WAEC, NECO and JAMB/, "says that exam bodies' own rules come first");
+  const results = await call("GET", "/api/playbooks/results-release", { token: admin });
+  assert.ok(results.json.items.some((i: any) => i.key === "no_public_lists"));
+  assert.ok(results.json.messages[0].text.includes("[school number]"));
+
+  const email = `examofficer${suffix}@test.ng`;
+  await call("POST", "/api/users", { token: admin, body: { name: "Exam Officer", email, role: "teacher", password: "TempPass12345" } });
+  const teacher = await loginAndChoosePassword(email, "TempPass12345", "ExamOfficerOwn123");
+  const ticked = await call("PUT", "/api/playbooks/cbt-exam-day/items/phones", { token: teacher, body: { done: true } });
+  assert.equal(ticked.status, 200);
+  assert.equal(ticked.json.done, true);
+});
