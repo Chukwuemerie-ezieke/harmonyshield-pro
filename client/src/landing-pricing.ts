@@ -29,12 +29,12 @@ async function renderPlans() {
     target.replaceChildren(
       ...plans.map((plan) => {
         const card = el("div", "card plan");
-        card.append(el("h3", undefined, plan.name));
-        card.append(el("p", "price", plan.priceNaira ? naira.format(plan.priceNaira) : "Price on request"));
-        if (plan.priceNaira && plan.period) card.append(el("p", "period", plan.period));
+        card.appendChild(el("h3", undefined, plan.name));
+        card.appendChild(el("p", "price", plan.priceNaira ? naira.format(plan.priceNaira) : "Price on request"));
+        if (plan.priceNaira && plan.period) card.appendChild(el("p", "period", plan.period));
         const list = el("ul", "checks");
-        for (const f of plan.features) list.append(el("li", undefined, f));
-        card.append(list);
+        for (const f of plan.features) list.appendChild(el("li", undefined, f));
+        card.appendChild(list);
         return card;
       }),
     );
