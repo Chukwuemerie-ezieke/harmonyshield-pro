@@ -27,6 +27,10 @@ export interface Env {
   EMAIL_FROM?: string;
   /** Optional reply-to address for system emails. */
   EMAIL_REPLY_TO?: string;
+  /** Plans for the landing page; see wrangler.jsonc. */
+  PLANS?: Plan[];
+  /** Where enquiries and onboarding requests go. */
+  SALES_EMAIL?: string;
 }
 
 /** The structured form of the Cloudflare Email Service binding that this app uses. */
@@ -39,6 +43,15 @@ export interface SendEmailBinding {
     html?: string;
     replyTo?: string | { email: string; name: string };
   }): Promise<{ messageId: string }>;
+}
+
+export interface Plan {
+  id: string;
+  name: string;
+  /** Whole naira; null means "price on request". */
+  priceNaira: number | null;
+  period: string;
+  features: string[];
 }
 
 export interface AuthUser {

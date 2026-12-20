@@ -53,7 +53,26 @@
     "DEMO_HOSTS": "demo.havonashield.tech",
     "APP_URL": "https://app.havonashield.tech",
     "DEMO_URL": "https://demo.havonashield.tech",
-    "EMAIL_FROM": "no-reply@havonashield.tech"
+    "EMAIL_FROM": "no-reply@havonashield.tech",
+    // Plans shown on the landing page (GET /api/plans). Set priceNaira to a number to show a price;
+    // null shows "Price on request". Changing this needs only a redeploy, no code change.
+    "PLANS": [
+      {
+        "id": "school",
+        "name": "HavonaShield for one school",
+        "priceNaira": null,
+        "period": "per school",
+        "features": [
+          "NDPA 2023 compliance checklist and score",
+          "Incident response with the 72-hour breach plan",
+          "6 staff training courses with quizzes",
+          "Staff training progress and printable PDF report",
+          "Accounts for all your staff",
+          "Onboarding session for your admin and DPO"
+        ]
+      }
+    ],
+    "SALES_EMAIL": "info@harmonydigitalconsults.com.ng"
   },
 
   "observability": { "enabled": true },

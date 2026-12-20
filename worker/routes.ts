@@ -91,6 +91,19 @@ api.get("/config", (c) =>
   c.json({ demoAvailable: isDemoHost(c), appUrl: c.env.APP_URL, demoUrl: c.env.DEMO_URL }),
 );
 
+/** Public: plans and how to buy, for the landing page. Values come from wrangler.jsonc vars. */
+api.get("/plans", (c) => {
+  const plans = (Array.isArray(c.env.PLANS) ? c.env.PLANS : []).map((p) => ({
+    id: String(p.id),
+    name: String(p.name),
+    priceNaira: typeof p.priceNaira === "number" && Number.isFinite(p.priceNaira) && p.priceNaira > 0 ? Math.round(p.priceNaira) : null,
+    period: String(p.period ?? ""),
+    features: Array.isArray(p.features) ? p.features.map(String) : [],
+  }));
+  c.header("Cache-Control", "public, max-age=300");
+  return c.json({ currency: "NGN", plans, salesEmail: c.env.SALES_EMAIL ?? null });
+});
+
 api.post("/auth/login", async (c) => {
   const { email, password } = await body(c, loginSchema);
   await rateLimit(c.env.LOGIN_LIMITER, `${clientIp(c)}:${email}`);

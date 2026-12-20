@@ -9,7 +9,7 @@ HavonaShield runs entirely on Cloudflare:
 | Live threat/news refresh (every 15 min) | **Cron Triggers** |
 | Login / API throttling | **Workers Rate Limiting** |
 | DNS, TLS, WAF, DDoS | Cloudflare zone for `havonashield.tech` |
-| `hello@havonashield.tech` | **Email Routing** (free) |
+| Enquiries | `info@harmonydigitalconsults.com.ng` (Harmony's own mailbox) |
 
 Domains:
 
@@ -81,8 +81,10 @@ npm run school:create -- --name "Federal Government College Enugu" \
 ```
 This prints a **temporary password**. Send it to the school admin securely. They will be asked to choose their own password when they first sign in. The school admin then adds their DPO, teachers and staff from **Settings → Team**.
 
-### 1.8 Email (hello@havonashield.tech)
-Dashboard → `havonashield.tech` → **Email → Email Routing** → enable, then add a rule `hello@` → your inbox. The landing page and the "Request access" links use this address. To change it, edit `client/src/lib/brand.ts` and `client/landing.html`.
+### 1.8 Enquiries, prices and onboarding
+"Talk to us", "Book onboarding" and the in-app "Request access" links open an email to `SALES_EMAIL` / `BRAND.contactEmail` (currently `info@harmonydigitalconsults.com.ng`). Booking opens the visitor's own email app with a short form to fill in; the app itself stores nothing.
+
+Prices on the landing page come from `PLANS` in `wrangler.jsonc` → `vars`. Set `priceNaira` to a whole number to show a price, or leave it `null` for "Price on request", then redeploy. The step-by-step onboarding of a paying school is in [docs/ONBOARDING.md](docs/ONBOARDING.md).
 
 ### 1.9 Password-reset emails (Cloudflare Email Service)
 
