@@ -62,6 +62,7 @@ async function hashResetToken(token: string): Promise<string> {
 let admin: string;
 let demo: string;
 const suffix = Date.now();
+
 const teacherEmail = `teacher${suffix}@test.ng`;
 const teacherTempPassword = "TeacherTemp123!";
 const teacherPassword = "TeacherOwnPass456!";
@@ -356,4 +357,53 @@ test("checklist follows the NDPA 2023 and demo samples name no real organisation
   assert.ok(samples.length > 0);
   assert.ok(samples.every((x: any) => /fictional/i.test(x.source)), "sample items credit a fictional source");
   assert.ok(news.json.filter((n: any) => n.isSample).every((n: any) => !n.url), "sample news has no links");
+});
+
+test("an admin can download all of the school's data, without password hashes", async () => {
+  const res = await fetch(`${BASE}/api/settings/export`, { headers: { Authorization: `Bearer ${admin}` } });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-disposition") ?? "", /^attachment; filename="havonashield-[a-z0-9-]+\.json"$/);
+  const data: any = await res.json();
+  const settings = await call("GET", "/api/settings", { token: admin });
+  assert.equal(data.school.id, settings.json.id);
+  assert.ok(data.users.length >= 1);
+  assert.ok(data.users.every((u: any) => u.password === undefined && u.tokenVersion === undefined));
+  assert.ok(data.users.every((u: any) => u.schoolId === settings.json.id), "only this school's staff");
+  assert.ok(data.complianceItems.every((i: any) => i.schoolId === settings.json.id));
+  assert.ok(data.incidents.every((i: any) => i.schoolId === settings.json.id));
+
+  const email = `exportstaff${suffix}@test.ng`;
+  await call("POST", "/api/users", { token: admin, body: { name: "Export Staff", email, role: "dpo", password: "ExportPass12" } });
+  const dpo = await loginAndChoosePassword(email, "ExportPass12", "ExportOwnPass4");
+  assert.equal((await call("GET", "/api/settings/export", { token: dpo })).status, 403, "admins only");
+});
+
+test("the daily job removes old sign-in IP addresses and year-old activity records", async () => {
+  const settings = await call("GET", "/api/settings", { token: admin });
+  const schoolId = Number(settings.json.id);
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const marker = `retention-${suffix}`;
+  d1(
+    "insert into audit_log (school_id, user_id, action, entity_type, details, timestamp) values " +
+      `(${schoolId}, null, 'user_login', 'user', 'Login from 203.0.113.9', '${ago(100)}'), ` +
+      `(${schoolId}, null, 'user_login', 'user', 'Login from 203.0.113.10', '${ago(10)}'), ` +
+      `(${schoolId}, null, '${marker}', 'school', 'old entry', '${ago(400)}'), ` +
+      `(${schoolId}, null, '${marker}', 'school', 'recent entry', '${ago(30)}')`,
+  );
+
+  const trigger = await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent("0 2 * * *")}`);
+  assert.equal(trigger.status, 200, "wrangler dev must run with --test-scheduled");
+
+  let rows: { details: string; action: string }[] = [];
+  for (let i = 0; i < 10; i++) {
+    rows = d1(`select action, details from audit_log where school_id = ${schoolId} and (action = '${marker}' or details like '%203.0.113.%' or details like 'Signed in (IP%')`);
+    if (!rows.some((r) => r.details === "Login from 203.0.113.9")) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  const details = rows.map((r) => r.details);
+  assert.ok(!details.includes("Login from 203.0.113.9"), "IP removed after 90 days");
+  assert.ok(details.includes("Login from 203.0.113.10"), "recent IPs kept");
+  assert.ok(details.includes("Signed in (IP address removed after 90 days)"));
+  assert.ok(!details.includes("old entry"), "entries older than 12 months deleted");
+  assert.ok(details.includes("recent entry"));
 });

@@ -16,6 +16,7 @@
     "db:seed": "tsx script/admin.ts seed-courses",
     "db:seed-demo": "tsx script/admin.ts seed-demo",
     "school:create": "tsx script/admin.ts create-school",
+    "school:delete": "tsx script/admin.ts delete-school",
     "cf-typegen": "wrangler types"
   },
   "dependencies": {

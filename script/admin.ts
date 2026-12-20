@@ -8,6 +8,9 @@
  *   npm run school:create -- --name "School" --admin-email a@b.ng --admin-name "Jane Doe" [--state Lagos] [--remote]
  *        Creates a school with the compliance checklist and its first admin.
  *        Prints a one-time temporary password. The admin must choose their own password on first sign-in.
+ *   npm run school:delete -- --id 7 --confirm "Exact School Name" [--remote]
+ *        Permanently deletes a school and everything it holds (when it leaves HavonaShield).
+ *        Download its data first if the school wants a copy.
  */
 import { parseArgs } from "node:util";
 import { execFileSync } from "node:child_process";
@@ -159,6 +162,33 @@ async function main() {
       break;
     }
 
+    case "delete-school": {
+      const { values: a } = parseArgs({ args, options: { id: { type: "string" }, confirm: { type: "string" } } });
+      const id = Number(a.id);
+      if (!Number.isInteger(id) || id <= 0 || !a.confirm) {
+        throw new Error('Usage: npm run school:delete -- --id 7 --confirm "Exact School Name" [--remote]');
+      }
+      const [school] = query<{ name: string; is_demo: number }>(`SELECT name, is_demo FROM schools WHERE id = ${id}`, remote);
+      if (!school) throw new Error(`No school with id ${id}`);
+      if (school.name !== a.confirm) throw new Error(`The name does not match. School #${id} is "${school.name}".`);
+      if (school.is_demo) throw new Error("That is the demo school. Use db:seed-demo to reset it.");
+      runSql(
+        [
+          `DELETE FROM incident_actions WHERE incident_id IN (SELECT id FROM incidents WHERE school_id = ${id});`,
+          `DELETE FROM incidents WHERE school_id = ${id};`,
+          `DELETE FROM compliance_items WHERE school_id = ${id};`,
+          `DELETE FROM training_progress WHERE user_id IN (SELECT id FROM users WHERE school_id = ${id});`,
+          `DELETE FROM users WHERE school_id = ${id};`,
+          `DELETE FROM audit_log WHERE school_id = ${id};`,
+          `DELETE FROM schools WHERE id = ${id};`,
+        ],
+        remote,
+      );
+      console.log(`✓ Deleted school #${id} "${school.name}" and all of its records.`);
+      console.log("  Backups made before now expire under the database's backup window (30 days on D1 Time Travel).");
+      break;
+    }
+
     case "seed-demo": {
       const demoIds = query<{ id: number }>("SELECT id FROM schools WHERE is_demo = 1", remote).map((r) => r.id);
       const wipe: string[] = [];
@@ -242,7 +272,7 @@ async function main() {
     }
 
     default:
-      console.log("Commands: migrate | seed-courses | seed-demo | create-school   (add --remote for production)");
+      console.log("Commands: migrate | seed-courses | seed-demo | create-school | delete-school   (add --remote for production)");
       process.exitCode = 1;
   }
 }
