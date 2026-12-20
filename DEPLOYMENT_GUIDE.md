@@ -79,12 +79,10 @@ npm run deploy
 npm run school:create -- --name "Federal Government College Enugu" \
   --admin-email ict@fgcenugu.edu.ng --admin-name "Chukwuemeka Okafor" --state Enugu --remote
 ```
-This prints a **temporary password**. Send it to the school admin securely and ask them to change it under **Settings → Security**. The school admin then adds their DPO, teachers and staff from **Settings → Team**.
+This prints a **temporary password**. Send it to the school admin securely. They will be asked to choose their own password when they first sign in. The school admin then adds their DPO, teachers and staff from **Settings → Team**.
 
 ### 1.8 Email (hello@havonashield.tech)
 Dashboard → `havonashield.tech` → **Email → Email Routing** → enable, then add a rule `hello@` → your inbox. The landing page and the "Request access" links use this address. To change it, edit `client/src/lib/brand.ts` and `client/landing.html`.
-
----
 
 ### 1.9 Password-reset emails (Cloudflare Email Service)
 
@@ -97,6 +95,8 @@ npx wrangler email sending enable havonashield.tech   # use the domain in EMAIL_
 Until the sender domain is onboarded, reset requests still answer normally but no email is sent (the Worker logs `[mail] … not sent`). Mail stays inside Cloudflare; no other email provider receives staff addresses. Reset links last 30 minutes, work once, and sign the user out everywhere.
 
 New admins (from `school:create`) and staff added by an admin sign in with a temporary password and must choose their own before they can use the app.
+
+---
 
 ## 2. Continuous deployment (GitHub Actions)
 
