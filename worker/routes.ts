@@ -65,6 +65,11 @@ function isDemoHost(c: C): boolean {
   return allowed.includes(host);
 }
 
+/** The app's address for links. The test version leaves APP_URL empty and uses the address of the request. */
+function appUrl(c: C): string {
+  return c.env.APP_URL || new URL(c.req.url).origin;
+}
+
 // Quiz answers never leave the server.
 function stripAnswers(quizJson: string | null): string | null {
   if (!quizJson) return quizJson;
@@ -88,7 +93,7 @@ api.get("/health", async (c) => {
 });
 
 api.get("/config", (c) =>
-  c.json({ demoAvailable: isDemoHost(c), appUrl: c.env.APP_URL, demoUrl: c.env.DEMO_URL }),
+  c.json({ demoAvailable: isDemoHost(c), appUrl: appUrl(c), demoUrl: c.env.DEMO_URL || null }),
 );
 
 /** Public: plans and how to buy, for the landing page. Values come from wrangler.jsonc vars. */
@@ -173,7 +178,7 @@ api.post("/auth/forgot-password", async (c) => {
   });
 
   // The token sits after "#", so it is never sent to a server or written to request logs.
-  const link = `${c.env.APP_URL}/#/reset-password?token=${token}`;
+  const link = `${appUrl(c)}/#/reset-password?token=${token}`;
   c.executionCtx.waitUntil(sendMail(c.env, passwordResetMail(row.user.email, row.user.name, link, RESET_TTL_MINUTES)));
   return c.json(FORGOT_RESPONSE);
 });

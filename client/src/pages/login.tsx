@@ -12,7 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 interface PublicConfig {
   demoAvailable: boolean;
   appUrl: string;
-  demoUrl: string;
+  demoUrl: string | null;
 }
 
 export default function Login() {

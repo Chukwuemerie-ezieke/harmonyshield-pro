@@ -9,6 +9,8 @@
  *        Creates a school with the compliance checklist and its first admin.
  *        Prints a one-time temporary password. The admin must choose their own password on first sign-in.
  *   npm run school:delete -- --id 7 --confirm "Exact School Name" [--remote]
+ *
+ * Add `--env test` to any command to work on the free-plan test version and its database.
  *        Permanently deletes a school and everything it holds (when it leaves HavonaShield).
  *        Download its data first if the school wants a copy.
  */
@@ -20,7 +22,13 @@ import { join } from "node:path";
 import { complianceTemplate, courses, sampleNews, sampleThreats } from "../shared/seed-content";
 import { hashPassword, randomSecret } from "../shared/password";
 
-const DB_NAME = process.env.D1_DATABASE_NAME ?? "havonashield-db";
+// --env test targets the free-plan test version and its own database (see wrangler.jsonc).
+const ENV_INDEX = process.argv.indexOf("--env");
+const ENV_NAME = ENV_INDEX > 0 ? process.argv[ENV_INDEX + 1] : undefined;
+if (ENV_INDEX > 0) process.argv.splice(ENV_INDEX, 2);
+if (ENV_NAME !== undefined && ENV_NAME !== "test") throw new Error(`Unknown --env "${ENV_NAME}". Use --env test or leave it out.`);
+const DB_NAME = process.env.D1_DATABASE_NAME ?? (ENV_NAME === "test" ? "havonashield-test-db" : "havonashield-db");
+const ENV_ARGS = ENV_NAME ? ["--env", ENV_NAME] : [];
 
 type Value = string | number | boolean | null | undefined;
 
@@ -49,7 +57,7 @@ function targetFlag(remote: boolean): string {
 }
 
 function wrangler(args: string[]): string {
-  return execFileSync("npx", ["wrangler", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  return execFileSync("npx", ["wrangler", ...args, ...ENV_ARGS], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 }
 
 /** Runs a batch of statements from a temporary file. */

@@ -4,7 +4,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { openDb } from "./db";
 import { api } from "./routes";
 import { refreshFeeds } from "./feeds";
-import { purgeOldRecords } from "./retention";
+import { isRetentionWindow, purgeOldRecords } from "./retention";
 import type { AppEnv, Env } from "./env";
 
 const app = new Hono<AppEnv>();
@@ -54,6 +54,12 @@ export default {
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = openDb(env.DB);
     // Daily at 02:00 UTC: apply the retention limits in the privacy notice. Otherwise: refresh feeds.
-    ctx.waitUntil(event.cron === RETENTION_CRON ? purgeOldRecords(db) : refreshFeeds(db, env));
+    if (event.cron === RETENTION_CRON) {
+      ctx.waitUntil(purgeOldRecords(db));
+      return;
+    }
+    ctx.waitUntil(refreshFeeds(db, env));
+    // The free-plan test version has one trigger only, so its 02:00 UTC feed run also applies retention.
+    if (isRetentionWindow(event.scheduledTime)) ctx.waitUntil(purgeOldRecords(db));
   },
 } satisfies ExportedHandler<Env>;

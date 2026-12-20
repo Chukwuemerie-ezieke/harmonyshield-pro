@@ -1,44 +1,78 @@
 name: Deploy
 
-# Deploys to Cloudflare after CI passes on main.
+# After CI passes on main, deploys the free-plan TEST version (havonashield-test on workers.dev,
+# its own D1 database). Production (havonashield.tech) deploys only when started by hand:
+# Actions → Deploy → Run workflow → target: production.
+#
 # Required repository secrets:
-#   CLOUDFLARE_API_TOKEN   – token with "Edit Cloudflare Workers" and "D1 Edit" permissions
+#   CLOUDFLARE_API_TOKEN   – token with "Workers Scripts: Edit" and "D1: Edit" permissions
+#                            (production also needs "Workers Routes: Edit" for havonashield.tech)
 #   CLOUDFLARE_ACCOUNT_ID  – your Cloudflare account id
+# JWT_SECRET is created on the Worker by this workflow if it is missing; nobody needs to see it.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      target:
+        description: "Where to deploy"
+        type: choice
+        options: [test, production]
+        default: test
 
 concurrency:
-  group: deploy-production
+  group: deploy-${{ github.event.inputs.target || 'test' }}
   cancel-in-progress: false
 
 jobs:
   deploy:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${{ github.event.inputs.target == 'production' && 'production' || 'test' }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Empty for production; "--env test" for the test version
+      ENV_FLAG: ${{ github.event.inputs.target == 'production' && ' ' || '--env test' }}
     steps:
+      - name: Check Cloudflare keys
+        id: keys
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Not deployed: add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets first."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
+        if: steps.keys.outputs.ready == 'true'
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v4
+        if: steps.keys.outputs.ready == 'true'
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: steps.keys.outputs.ready == 'true'
       - name: Migrate database (D1)
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        if: steps.keys.outputs.ready == 'true'
         run: |
-          npm run db:migrate -- --remote
-          npm run db:seed -- --remote
+          npm run db:migrate -- --remote $ENV_FLAG
+          npm run db:seed -- --remote $ENV_FLAG
       - run: npm run build
+        if: steps.keys.outputs.ready == 'true'
       - name: Deploy worker
-        run: npx wrangler deploy
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        if: steps.keys.outputs.ready == 'true'
+        run: npx wrangler deploy $ENV_FLAG
+      - name: Create JWT_SECRET if missing
+        if: steps.keys.outputs.ready == 'true'
+        run: |
+          if npx wrangler secret list $ENV_FLAG --format json | grep -q '"JWT_SECRET"'; then
+            echo "JWT_SECRET already set"
+          else
+            openssl rand -base64 48 | tr -d '\n' | npx wrangler secret put JWT_SECRET $ENV_FLAG
+            echo "JWT_SECRET created"
+          fi

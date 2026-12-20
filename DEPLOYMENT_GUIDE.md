@@ -22,6 +22,27 @@ Domains:
 
 ---
 
+## 0. Free test version (Workers Free plan)
+
+A test version runs on the free Cloudflare plan at `https://havonashield-test.<your-subdomain>.workers.dev`,
+with its own D1 database (`havonashield-test-db`, Western Europe), so test data never mixes with schools' data.
+Use it with your own team only. Move to Workers Paid and the production setup below before the first school.
+
+Free-plan limits that affect HavonaShield:
+- 10 ms of CPU time per request. The password check (PBKDF2, 100,000 rounds) can go over it, so a sign-in can sometimes fail; try again. The password check is not weakened to fit (NDPA s.39).
+- Password-reset emails go only to addresses verified in your Cloudflare account, and only once a sending domain is set up (section 1.9). Until then, reset passwords with `school:create` or ask an admin.
+- 5 cron triggers per account. The test version uses one: feeds every 15 minutes, retention in the 02:00 UTC run.
+- 100,000 requests a day; D1: 5 GB, 5 million rows read and 100,000 rows written a day.
+
+To put it online:
+1. Cloudflare → My Profile → API Tokens → Create Token → "Edit Cloudflare Workers" template, add **Account → D1 → Edit**, limit it to your account, create, and copy the token.
+2. GitHub → repository → Settings → Secrets and variables → Actions → New repository secret:
+   `CLOUDFLARE_API_TOKEN` (the token) and `CLOUDFLARE_ACCOUNT_ID` (Cloudflare dashboard → Workers & Pages, right-hand side).
+3. Actions → Deploy → Run workflow (target: test), or merge anything to main. The workflow migrates and seeds the test
+   database, deploys, and creates `JWT_SECRET` on the Worker if it is missing.
+4. Create your test school and admin: `npm run school:create -- --name "..." --admin-email ... --admin-name "..." --remote --env test`.
+   Every admin command takes `--env test`.
+
 ## 1. One-time setup
 
 ### 1.1 Cloudflare account & domain
